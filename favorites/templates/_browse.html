@@ -1,17 +1,33 @@
 {% from "_icons.html" import icon %}
 
-{#- Browse's heading and its three ways in: by topic, by creator, by date. -#}
-{% macro browse_head(tab, total, topic_total, creator_total) %}
-<header class="browse-head">
+{#- Browse's heading: the one search box, then four ways in -- by topic, by
+    creator, by when, by where from. Search results wear it too (``compact``,
+    no tab chosen), with the search's filters kept as it is refined. -#}
+{% macro browse_head(tab, total=0, topic_total=0, creator_total=0, filters=none, compact=false) %}
+<header class="browse-head{% if compact %} is-compact{% endif %}">
+  {% if not compact %}
   <h1 class="rr-h-l">Browse</h1>
   <p class="count-line">{{ '{:,}'.format(total) }} {{ 'save' if total == 1 else 'saves' }}
     · {{ topic_total }} {{ 'topic' if topic_total == 1 else 'topics' }}
     · {{ '{:,}'.format(creator_total) }} {{ 'creator' if creator_total == 1 else 'creators' }}</p>
+  {% endif %}
+  {%- set narrowing = filters.narrowing() if filters else {} %}
+  <form class="rr-search browse-search" action="/search" method="get" role="search" data-suggest>
+    <label class="rr-search-field">{{ icon('search') }}
+      <input type="search" name="q" value="{{ filters.q if filters else '' }}" autocomplete="off" spellcheck="false"
+             placeholder="{% if narrowing %}Search within these{% else %}A dish, a creator, a feeling, a date…{% endif %}"
+             aria-label="Search every save">
+      {% for name, value in narrowing.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      {% if filters and filters.sort %}<input type="hidden" name="sort" value="{{ filters.sort }}">{% endif %}
+      <button class="rr-btn rr-btn--primary" type="submit">Search</button>
+    </label>
+  </form>
   <nav class="browse-tabs" aria-label="Browse by">
     {%- for key, label, href, ic in (('topics', 'Topics', '/browse', 'grid'),
                                      ('creators', 'Creators', '/browse/creators', 'person'),
-                                     ('dates', 'Dates', '/browse/dates', 'calendar')) %}
-    <a href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(ic) }}{{ label }}</a>
+                                     ('when', 'When', '/browse/when', 'calendar'),
+                                     ('from', 'From', '/browse/from', 'layers')) %}
+    <a href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>
     {%- endfor %}
   </nav>
 </header>
@@ -30,11 +46,8 @@
 <div class="browse-ways">
   <h2 class="rr-label is-muted">More ways in</h2>
   <ul class="rr-pills">
-    <li><a class="rr-pill is-hook" href="/rewind">{{ icon('play') }}Rewind</a></li>
-    <li><a class="rr-pill is-hook" href="/stats">{{ icon('filter') }}Your TikTok stats</a></li>
+    <li><a class="rr-pill is-hook" href="/stats?range={{ year_now }}">{{ icon('chart') }}Your {{ year_now }} in numbers</a></li>
     <li><a class="rr-pill is-hook" href="/rescue">🛟 Rescue forgotten saves</a></li>
-    <li><a class="rr-pill is-hook" href="/known">{{ icon('shield') }}What TikTok knows</a></li>
-    <li><a class="rr-pill is-hook" href="/year">{{ icon('spark') }}Your {{ year_now }}</a></li>
     <li><a class="rr-pill is-hook" href="/wander">{{ icon('compass') }}Rabbit hole</a></li>
     <li><a class="rr-pill is-hook" href="/topics/sort">{{ icon('filter') }}Sort things out</a></li>
   </ul>

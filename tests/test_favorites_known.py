@@ -155,31 +155,33 @@ class TestPlainWords:
 
 class TestThePage:
     def test_before_any_export(self, client):
-        page = client.get("/known").text
-        assert "This needs a TikTok export" in page and 'href="/sync#exports"' in page
-        assert "data-rewind" not in page
+        page = client.get("/stats").text
+        assert "What TikTok knows needs a TikTok export" in page and 'href="/sync#exports"' in page
 
-    def test_the_five_cards(self, client, dossier):
-        page = client.get("/known").text
-        assert page.count('class="rw-card') == 5
-        assert '<p class="rw-hero">17</p>' in page and 'in 8 kinds of record' in page
-        assert "3 labels" in page and ">Food &amp; Beverage</span>" in page
-        assert "You didn&#39;t pick these" in page or "You didn't pick these" in page
-        assert "3 companies" in page and "<b>Shopify</b>" in page and "You bought something" in page
-        assert "from 2 different internet addresses" in page and "iPhone15,2 · iOS 18.1" in page
-        assert "Username: dfox" in page and "Email address</span>" in page
-        assert "3 messages in 2 conversations" in page
-        assert "Personalised ads" in page and 'href="/rewind"' in page
-        assert "data-tz" not in page                               # no clock here, so no time zone asked for
+    def test_the_old_address_opens_its_band(self, client):
+        r = client.get("/known", follow_redirects=False)
+        assert r.status_code == 301 and r.headers["location"] == "/stats?source=tiktok#known"
+
+    def test_what_tiktok_keeps(self, client, dossier):
+        page = client.get("/stats?source=tiktok").text
+        band = page[page.index('id="known"'):]
+        assert '<p class="dash-big">17</p>' in band and "in 8 kinds of record" in band
+        assert ">Food &amp; Beverage</span>" in band and "You didn't pick these" in band
+        assert "3 companies" in band and "<b>Shopify</b>" in band and "You bought something" in band
+        assert "from 2 different internet addresses" in band and "iPhone15,2 · iOS 18.1" in band
+        assert "Username: dfox" in band and "Email address</span>" in band
+        assert "3 messages in 2 conversations" in band
+        assert "Personalised ads" in band
 
     def test_the_page_shows_no_secrets(self, client, dossier):
-        page = client.get("/known").text
-        for secret in SECRETS:
-            assert secret not in page, secret
+        for path in ("/stats", "/stats?source=tiktok", "/stats?source=instagram"):
+            page = client.get(path).text
+            for secret in SECRETS:
+                assert secret not in page, (path, secret)
 
     def test_the_ways_in(self, client, dossier):
-        assert 'href="/known"' in client.get("/browse").text
-        assert '<a href="/known">' in client.get("/more").text
+        assert 'href="/stats?source=tiktok#known"' in client.get("/rewind").text
+        assert 'href="/known"' not in client.get("/more").text
 
     def test_the_script_asks_for_a_time_zone_only_for_the_clock(self, client):
         js = client.get("/static/museum.js").text

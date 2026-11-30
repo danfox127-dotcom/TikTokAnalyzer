@@ -396,11 +396,14 @@ class TestMoreHooks:
     def test_wander_from_nowhere_starts_somewhere(self, client, three):
         assert client.get("/wander", follow_redirects=False).headers["location"].startswith("/item/")
 
-    def test_the_year_pages(self, client, three):
-        assert "saves in 2024" in client.get("/year/2024").text
-        assert client.get("/year/1999").status_code == 404
+    def test_the_year_pages_open_stats_on_that_year(self, client, three):
+        r = client.get("/year/2024", follow_redirects=False)
+        assert r.status_code == 301 and r.headers["location"] == "/stats?range=2024"
+        assert client.get("/year", follow_redirects=False).headers["location"].startswith("/stats?range=20")
         assert client.get("/year/abcd").status_code == 404
-        assert client.get("/year").status_code == 200
+        page = client.get("/stats?range=2024").text
+        assert "<title>2024 · Stats · Faves</title>" in page
+        assert "No saves in 1999." in client.get("/stats?range=1999").text
 
 
 class TestTidyingRooms:

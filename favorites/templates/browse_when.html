@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% from "_card.html" import card, shelf, room_pill %}
+{% from "_icons.html" import icon %}
+{% from "_browse.html" import browse_head %}
+{% set nav = 'browse' %}
+{% set kickers = {'recent': '✨ Just in', 'theme': '🚪 A topic', 'month': '🗓️ A busy month',
+                  'collection': '🗂️ Your category', 'creator': '💌 Someone you return to',
+                  'rediscover': '🗝️ Throwbacks', 'last_year': '🍂 A year ago',
+                  'unlabelled': '📝 Notes to write'} %}
+{% set order = ['lilac', 'mint', 'sky', 'peach', 'pink', 'butter'] %}
+{% set ns = namespace(i=0) %}
+{% block title %}When · Browse · Faves{% endblock %}
+{% block main_class %}{% if total %}is-bands{% endif %}{% endblock %}
+
+{#- A year's card: how many, its months, which apps, its top topic. -#}
+{% macro year_card(y, i) %}
+<li><a class="year-card tone-{{ order[i % 6] }}" href="{{ y.href }}">
+  <span class="top"><b>{{ y.year }}</b><span class="n">{{ '{:,}'.format(y.count) }}</span></span>
+  <span class="months" role="img" aria-label="{{ y.year }} month by month">
+    {%- for n in y.months %}<span style="--h: {{ (100 * n / y.peak) | round(0) | int if n else 0 }}%"{% if not n %} class="none"{% endif %}></span>{% endfor -%}
+  </span>
+  <span class="apps" role="img" aria-label="{% for a in y.apps %}{{ a.label }} {{ a.count }}{{ ', ' if not loop.last }}{% endfor %}">
+    {%- for a in y.apps %}<span class="app-{{ a.platform }}" style="width: {{ a.share }}%"></span>{% endfor -%}
+  </span>
+  {% if y.topic %}<span class="topic">{{ y.topic }}</span>{% endif %}
+</a></li>
+{% endmacro %}
+
+{% block content %}
+
+{{ browse_head(tab, total, topic_total, creator_total) }}
+
+{% if not total %}
+  <section class="rr-empty empty">
+    <div class="big" aria-hidden="true">🧭</div>
+    <h2 class="rr-h-m">Nothing to browse yet.</h2>
+    <p>Years, months and anniversaries appear here as you save things. <a href="/">Save your first one from Today.</a></p>
+  </section>
+{% else %}
+
+<section class="browse-body when-body">
+
+{#- Any date: today in other years, or a day you pick -- a year ago, five
+    years ago -- that day alone or the week around it. Every control is a
+    plain link or form, so Back undoes it and any view can be bookmarked. -#}
+<div class="when-day" id="day">
+  <div class="when-day-head">
+    <div class="rr-otd-date" aria-hidden="true"><span class="m">{{ month_short }}</span><span class="d">{{ shown.day }}</span></div>
+    <div>
+      {% if day_view %}
+        <h2 class="rr-h-m">{% if day_view.week %}The week of {{ day_view.label }}{% else %}{{ day_view.label }}{% endif %}</h2>
+        <p class="rr-muted">{% if day_view.count %}{{ day_view.count }} {{ 'save' if day_view.count == 1 else 'saves' }} {{ 'that week' if day_view.week else 'that day' }}{% else %}Nothing saved {{ 'that week' if day_view.week else 'that day' }}.{% endif %}</p>
+      {% elif on_this_day %}
+        <h2 class="rr-h-m">{% if on_this_day.widened %}This week, other years{% else %}On this day{% endif %}</h2>
+        <p class="rr-muted">{{ on_this_day.headline }}</p>
+      {% else %}
+        <h2 class="rr-h-m">On this day</h2>
+        <p class="rr-muted">Nothing saved around this date in other years yet.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <form class="when-pick" action="/browse/when" method="get">
+    <label for="when-date">Pick any date</label>
+    <span class="row">
+      <input id="when-date" type="date" name="date" value="{{ picked.isoformat() if picked else today }}" max="{{ today }}" min="1990-01-01">
+      <button class="rr-btn rr-btn--primary" type="submit">Show</button>
+    </span>
+  </form>
+
+  <nav class="when-ago" aria-label="Years ago">
+    {% for label, href, on in agos %}<a class="rr-pill{% if on %} is-on{% endif %}" href="{{ href }}#day"{% if on %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+
+  <nav class="rr-seg when-span" aria-label="How wide">
+    <a href="{{ spans.day }}#day"{% if not wide %} aria-current="true"{% endif %}>Just that day</a>
+    <a href="{{ spans.week }}#day"{% if wide %} aria-current="true"{% endif %}>That whole week</a>
+  </nav>
+
+  {% if day_view %}
+    {% if day_view.saves %}
+      <div class="rr-carousel" role="region" aria-label="{{ day_view.label }}">
+        <ul class="rr-track">{% for item in day_view.saves %}<li>{{ card(item, 's', note=False) }}</li>{% endfor %}</ul>
+      </div>
+      <p class="when-more"><a href="{{ day_view.href }}">See {{ 'all ' ~ day_view.count if day_view.count > day_view.saves | length else 'them' }} in Browse →</a></p>
+    {% endif %}
+    {% if day_view.others %}
+      <div class="when-others">
+        <h3 class="rr-label is-muted">{{ 'That week' if day_view.week else 'That day' }} in other years</h3>
+        <ul class="rr-pills">{% for y, n, href in day_view.others %}<li><a class="rr-pill" href="{{ href }}#day">{{ y }} <span class="n">{{ n }}</span></a></li>{% endfor %}</ul>
+      </div>
+    {% elif not day_view.count %}
+      <p class="rr-muted">Try the whole week, or another year.</p>
+    {% endif %}
+  {% elif on_this_day %}
+    <div class="rr-otd-years">
+    {% for year, ago, entries in on_this_day.years[:4] %}
+      <div class="rr-otd-year">
+        <h3 class="yr"><b>{{ year }}</b><span>{{ ago }}</span></h3>
+        <div class="rr-carousel" role="region" aria-label="{{ year }}">
+          <ul class="rr-track">{% for item in entries %}<li>{{ card(item, 's', note=False) }}</li>{% endfor %}</ul>
+        </div>
+      </div>
+    {% endfor %}
+    </div>
+    <p class="when-more"><a href="{{ on_this_day.href }}">See all {{ on_this_day.count }} in Browse →</a></p>
+  {% endif %}
+</div>
+
+{#- Every year at a glance, newest first. -#}
+{% if years.years %}
+<section class="when-years" aria-labelledby="years-title">
+  <div class="browse-sub">
+    <h2 class="rr-h-m" id="years-title">Years</h2>
+    {% if years.busiest %}<span class="browse-line">Busiest: {{ years.busiest.year }}, with {{ '{:,}'.format(years.busiest.count) }}</span>{% endif %}
+  </div>
+  <p class="when-legend" aria-hidden="true"><span class="app-tiktok"></span>TikTok <span class="app-instagram"></span>Instagram <span class="app-youtube"></span>YouTube <span class="app-web"></span>Web</p>
+  <ul class="year-grid">
+    {% for y in years.years %}{{ year_card(y, loop.index0) }}{% endfor %}
+  </ul>
+  {% if years.earlier %}
+    <a class="year-earlier" href="{{ years.earlier.href }}"><b>Earlier</b>
+      <span>{{ years.earlier.count }} {{ 'save' if years.earlier.count == 1 else 'saves' }} · {{ years.earlier.years | join(', ') }}</span>{{ icon('right') }}</a>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if months %}
+<section class="when-months" aria-labelledby="months-title">
+  <h2 class="rr-h-m" id="months-title">By month</h2>
+  <ul class="rr-pills browse-months">
+    {% for m in months %}<li><a class="rr-pill" href="{{ m.href }}">{{ m.label }} <span class="n">{{ m.count }}</span></a></li>{% endfor %}
+  </ul>
+  <ul class="rr-pills browse-months-more">
+    <li><a class="rr-pill is-hook" href="/rewind">{{ icon('play') }}Rewind: a month on TikTok</a></li>
+    <li><a class="rr-pill is-hook" href="/stats?range={{ year_now }}">{{ icon('chart') }}Your {{ year_now }} in numbers</a></li>
+  </ul>
+</section>
+{% endif %}
+
+</section>
+
+{% if week_digest %}
+<section class="rr-band tone-{{ order[ns.i % 6] }}" aria-labelledby="week-title">{% set ns.i = ns.i + 1 %}<div class="inner">
+  <div class="rr-week band-pad">
+    <div class="rr-reveal">
+      <p class="rr-label">🗞️ This week</p>
+      <h2 class="rr-h-m" id="week-title">{{ week_digest.prose }}</h2>
+      {% if week_digest.room %}<ul class="rr-pills" style="margin-top:14px">{{ room_pill(week_digest.room[0], '/search?theme=' ~ (week_digest.room[0] | urlencode), week_digest.room[1]) }}</ul>{% endif %}
+      {% if week_digest.count %}<p class="more-line"><a href="/search?sort=newest">See your newest saves →</a></p>{% endif %}
+    </div>
+    {% if week_digest.revisit %}
+    <div class="revisit rr-reveal" style="--i:1">
+      <p class="rr-label">👀 Worth another look</p>
+      {{ card(week_digest.revisit, 'l', top='Saved ' ~ week_digest.revisit.saved_at[:4]) }}
+    </div>
+    {% endif %}
+  </div>
+</div></section>
+{% endif %}
+
+{% if season %}
+  {{ shelf(season.label, season.entries, kicker=season.emoji ~ ' This season', sub=season.sub, href=season.href, kind='season', tone=order[ns.i % 6]) }}{% set ns.i = ns.i + 1 %}
+{% endif %}
+
+{% for s in shelves %}
+  {{ shelf(s.title, s.entries, kicker=kickers.get(s.kind, ''), sub=s.subtitle, href=s.href, kind=s.kind, tone=order[ns.i % 6]) }}{% set ns.i = ns.i + 1 %}
+{% endfor %}
+
+<section class="rr-band tone-{{ order[ns.i % 6] }}" aria-label="The last month">{% set ns.i = ns.i + 1 %}<div class="inner">
+  <div class="digest band-pad rr-reveal">
+    <p class="rr-label">📰 The last month</p>
+    <p class="digest-prose">{{ digest.prose }}</p>
+  </div>
+</div></section>
+
+{% endif %}
+{% endblock %}

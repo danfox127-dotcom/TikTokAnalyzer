@@ -41,11 +41,11 @@ def event_words(name: str) -> str:
     return spaced.lower() or "something unnamed"
 
 
-def latest(conn: sqlite3.Connection) -> Optional[dict]:
+def latest(conn: sqlite3.Connection, platform: str = "tiktok") -> Optional[dict]:
     """The newest export's summary, with when it was read, or None."""
     row = conn.execute(
-        "SELECT made_at, read_at, data FROM dossiers WHERE platform = 'tiktok'"
-        " ORDER BY made_at DESC LIMIT 1").fetchone()
+        "SELECT made_at, read_at, data FROM dossiers WHERE platform = ?"
+        " ORDER BY made_at DESC LIMIT 1", (platform,)).fetchone()
     if not row:
         return None
     d = json.loads(row["data"])
@@ -75,11 +75,13 @@ def your_topics(conn: sqlite3.Connection, limit: int = 8) -> list[str]:
     return [t for t, _ in topics.most_common() if t][:limit]
 
 
-def page(conn: sqlite3.Connection) -> Optional[dict]:
+def page(conn: sqlite3.Connection, platform: str = "tiktok") -> Optional[dict]:
     """Everything the page says, or None before any export."""
-    d = latest(conn)
+    d = latest(conn, platform)
     if not d:
         return None
+    if platform != "tiktok":
+        return d
     off = d["off_tiktok"]
     words: Counter[str] = Counter()           # Purchase and CompletePayment both say "bought something"
     for event, n in off.get("events", []):

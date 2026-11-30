@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_card.html" import card, frame, player, shelf, room_pill, threads as connected %}
 {% from "_icons.html" import icon %}
-{% set back = '/search' %}{% set back_label = 'Search' %}{% set here = (headline(item) or 'This save') | truncate(40, True, '…') %}
+{% set back = '/browse' %}{% set back_label = 'Browse' %}{% set here = (headline(item) or 'This save') | truncate(40, True, '…') %}
 {% block title %}{{ headline(item) or 'Item' }} · Faves{% endblock %}
 {% block main_class %}is-bands{% endblock %}
 {% block content %}

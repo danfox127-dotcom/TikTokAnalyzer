@@ -302,8 +302,8 @@ class TestPages:
         # A labelled way in to search and filters from every page -- a bare
         # number in a pill went unnoticed on first real use.
         page = client.get("/").text
-        assert '<a href="/search">Search</a>' in page
-        assert '<a href="/browse">Browse</a>' in page
+        assert '<a href="/browse">Browse</a>' in page and '<a href="/stats">Stats</a>' in page
+        assert 'class="rr-btn rr-btn--icon rr-btn--quiet masthead-search" href="/search"' in page
 
     def test_browse_opens_the_catalogue(self, client):
         assert 'href="/search?theme=Dogs"' in client.get("/browse").text

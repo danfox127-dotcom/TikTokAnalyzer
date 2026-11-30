@@ -25,7 +25,6 @@ from urllib.parse import quote, urlencode
 
 from . import avatars, db
 from .resolve import platform_label
-from .themes import UNDEFINED
 
 # The museum only arranges items it can actually describe. A backfilled import
 # is a dated URL until it resolves, and a shelf of untitled links is worse than
@@ -199,41 +198,6 @@ def theme_counts(items: list[dict], min_items: int = 1, limit: int = 12) -> list
     return [(t, n) for t, n in counts.most_common() if n >= min_items][:limit]
 
 
-def browse(conn: sqlite3.Connection, per_row: int = 8) -> dict:
-    """The ways into the whole library, for the front page.
-
-    Search and filters are the museum's catalogue, and a catalogue nobody can
-    find is not one: on the first real use the filter page went unnoticed. So
-    the front page offers the same doors directly -- the themes, creators and
-    platforms you hold most of, each a link into the filtered view.
-    """
-    resolved = f"WHERE {RESOLVED}"
-    themes = conn.execute(
-        f"SELECT j.value AS v, count(*) AS n FROM items, json_each(items.themes) j"
-        f" {resolved} GROUP BY v ORDER BY n DESC, v LIMIT ?", (per_row,)).fetchall()
-    creators = conn.execute(
-        f"SELECT coalesce(creator_handle, creator_name) AS k,"
-        f" max(coalesce(creator_name, creator_handle)) AS label, count(*) AS n"
-        f" FROM items {resolved} AND coalesce(creator_handle, creator_name) IS NOT NULL"
-        f" GROUP BY k HAVING count(*) >= 2 ORDER BY n DESC, k LIMIT ?", (per_row,)).fetchall()
-    platforms = conn.execute(
-        f"SELECT platform AS v, count(*) AS n FROM items {resolved}"
-        f" GROUP BY v ORDER BY n DESC").fetchall()
-    undefined = conn.execute(
-        f"SELECT count(*) FROM items {resolved}"
-        f" AND json_array_length(coalesce(nullif(themes, ''), '[]')) = 0").fetchone()[0]
-    theme_row = [(r["v"], r["n"], f"/search?{urlencode({'theme': r['v']})}") for r in themes]
-    if undefined:
-        # Last in the row: the saves still waiting for a theme.
-        theme_row.append((UNDEFINED, undefined, f"/search?{urlencode({'theme': UNDEFINED})}"))
-    return {
-        "themes": theme_row,
-        "creators": [(r["label"], r["n"], f"/search?{urlencode({'creator': r['k']})}") for r in creators],
-        "platforms": [(platform_label(r["v"]), r["n"], f"/search?{urlencode({'platform': r['v']})}")
-                      for r in platforms],
-    }
-
-
 def months(conn: sqlite3.Connection, limit: int = 12) -> list[dict]:
     """The months you saved something in, newest first, for Browse."""
     rows = conn.execute(
@@ -241,6 +205,119 @@ def months(conn: sqlite3.Connection, limit: int = 12) -> list[dict]:
         f" WHERE {RESOLVED} GROUP BY m ORDER BY m DESC LIMIT ?", (limit,)).fetchall()
     return [{"label": _month_title(r["m"]), "count": r["n"], "href": f"/month/{r['m']}"}
             for r in rows if r["m"]]
+
+
+#: The thin years at the very start of a library -- each with fewer saves
+#: than this -- fold into one "Earlier" on Browse's When tab.
+EARLIER_UNDER = 5
+
+
+def year_counts(conn: sqlite3.Connection) -> dict:
+    """Every year you saved something in, newest first, for Browse's When tab:
+    how many, from which apps, month by month, and the topic it leaned to.
+    The thin years at the very start fold into one "Earlier"."""
+    years: dict[str, dict] = {}
+    for r in conn.execute(
+            f"SELECT substr(saved_at, 1, 4) AS y, substr(saved_at, 6, 2) AS m, platform AS p, count(*) AS n"
+            f" FROM items WHERE {RESOLVED} GROUP BY y, m, p").fetchall():
+        y, m = r["y"] or "", r["m"] or ""
+        if not (len(y) == 4 and y.isdigit()):
+            continue
+        e = years.setdefault(y, {"year": y, "count": 0, "months": [0] * 12, "apps": Counter()})
+        n = int(r["n"])
+        e["count"] += n
+        if m.isdigit() and 1 <= int(m) <= 12:
+            e["months"][int(m) - 1] += n
+        e["apps"][r["p"] or "web"] += n
+    tops: dict[str, tuple[int, str]] = {}
+    for r in conn.execute(
+            f"SELECT substr(i.saved_at, 1, 4) AS y, j.value AS t, count(*) AS n"
+            f" FROM items i, json_each(i.themes) j WHERE i.{RESOLVED} GROUP BY y, t").fetchall():
+        n, best = int(r["n"]), tops.get(r["y"])
+        if best is None or n > best[0] or (n == best[0] and r["t"] < best[1]):
+            tops[r["y"]] = (n, r["t"])
+
+    ordered = sorted(years.values(), key=lambda e: e["year"], reverse=True)
+    earlier: list[dict] = []
+    while len(ordered) > 1 and ordered[-1]["count"] < EARLIER_UNDER:
+        earlier.append(ordered.pop())
+
+    def apps(counter: Counter, total: int) -> list[dict]:
+        return [{"platform": p, "label": platform_label(p), "count": n, "share": round(100 * n / total, 1)}
+                for p, n in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    out = [{"year": e["year"], "count": e["count"], "months": e["months"], "peak": max(e["months"]) or 1,
+            "apps": apps(e["apps"], e["count"]), "topic": tops.get(e["year"], (0, ""))[1],
+            "href": "/search?" + urlencode({"year": e["year"]})} for e in ordered]
+    folded = None
+    if earlier:
+        counter: Counter = Counter()
+        for e in earlier:
+            counter.update(e["apps"])
+        total = sum(e["count"] for e in earlier)
+        folded = {"count": total, "years": sorted(e["year"] for e in earlier), "apps": apps(counter, total),
+                  "href": "/search?sort=oldest"}
+    return {"years": out, "earlier": folded,
+            "busiest": max(out, key=lambda e: e["count"]) if out else None}
+
+
+def platform_counts(conn: sqlite3.Connection) -> list[dict]:
+    """Where your saves came from, biggest first: Browse's From tab."""
+    rows = conn.execute(
+        f"SELECT platform AS p, count(*) AS n, min(saved_at) AS first FROM items"
+        f" WHERE {RESOLVED} GROUP BY p ORDER BY n DESC, p").fetchall()
+    total = sum(int(r["n"]) for r in rows) or 1
+    return [{"platform": r["p"] or "web", "label": platform_label(r["p"] or "web"), "count": int(r["n"]),
+             "share": round(100 * int(r["n"]) / total), "since": (r["first"] or "")[:4],
+             "href": "/search?" + urlencode({"platform": r["p"] or "web"})} for r in rows]
+
+
+def length_counts(conn: sqlite3.Connection) -> dict:
+    """How long your saves run, in the bands Search offers, and how many
+    haven't been measured yet."""
+    from .explore import LENGTHS  # explore imports nothing from here
+    case = "CASE " + " ".join(
+        f"WHEN duration >= {lo}" + (f" AND duration < {hi}" if hi else "") + f" THEN '{key}'"
+        for key, (_, _, lo, hi) in LENGTHS.items()) + " END"
+    found = {r["v"]: int(r["n"]) for r in conn.execute(
+        f"SELECT {case} AS v, count(*) AS n FROM items WHERE {RESOLVED} AND duration IS NOT NULL GROUP BY v")
+        if r["v"]}
+    unmeasured = conn.execute(f"SELECT count(*) FROM items WHERE {RESOLVED} AND duration IS NULL").fetchone()[0]
+    return {"bands": [{"key": k, "label": LENGTHS[k][0], "count": found[k], "href": "/search?" + urlencode({"length": k})}
+                      for k in LENGTHS if k in found],
+            "measured": sum(found.values()), "unmeasured": int(unmeasured)}
+
+
+def format_counts(conn: sqlite3.Connection) -> list[dict]:
+    """Shorts and long videos, where Faves knows which is which."""
+    from .explore import FORMATS
+    return [{"key": r["v"], "label": FORMATS[r["v"]], "count": int(r["n"]), "href": "/search?" + urlencode({"format": r["v"]})}
+            for r in conn.execute(f"SELECT format AS v, count(*) AS n FROM items WHERE {RESOLVED}"
+                                  " AND format IS NOT NULL GROUP BY v ORDER BY n DESC, v").fetchall()
+            if r["v"] in FORMATS]
+
+
+def day_saves(conn: sqlite3.Connection, when, week: bool, limit: int = 24) -> tuple[list[dict], int]:
+    """Saves from one date -- or the week around it -- in that date's own
+    year, newest first, and how many there are in all."""
+    from .explore import _day_clause
+    clause, params = _day_clause(when.strftime("%m-%d"), week)
+    where = f"i.{RESOLVED} AND {clause} AND substr(i.saved_at, 1, 4) = ?"
+    args = (*params, f"{when.year:04d}")
+    found = conn.execute(f"SELECT count(*) FROM items i WHERE {where}", args).fetchone()[0]
+    rows = conn.execute(f"SELECT i.* FROM items i WHERE {where} ORDER BY i.saved_at DESC, i.id DESC LIMIT ?",
+                        (*args, limit)).fetchall()
+    return db.rows_to_dicts(rows), int(found)
+
+
+def day_years(conn: sqlite3.Connection, day: str, week: bool) -> list[tuple[str, int]]:
+    """How many saves fell on this date (``MM-DD``), or in its week, in each
+    year you saved something then, newest first."""
+    from .explore import _day_clause
+    clause, params = _day_clause(day, week)
+    return [(r["y"], int(r["n"])) for r in conn.execute(
+        f"SELECT substr(i.saved_at, 1, 4) AS y, count(*) AS n FROM items i"
+        f" WHERE i.{RESOLVED} AND {clause} GROUP BY y ORDER BY y DESC", params).fetchall() if r["y"]]
 
 
 def shared_terms(conn: sqlite3.Connection, item: dict, limit: int = 10) -> list[str]:
@@ -452,11 +529,12 @@ def hook_badge(item: dict, now: Optional[datetime] = None) -> Optional[str]:
 
 
 def on_this_day(conn: sqlite3.Connection, now: Optional[datetime] = None,
-                per_year: int = 8) -> Optional[dict]:
+                per_year: int = 8, week: Optional[bool] = None) -> Optional[dict]:
     """Saves made on today's date in earlier years, newest year first.
 
     A quiet date widens to the week around it rather than showing an empty
-    diary; a date with nothing even then shows nothing at all.
+    diary; a date with nothing even then shows nothing at all. ``week`` set
+    to True or False asks for the week or the day alone, whatever they hold.
     """
     from .explore import _day_clause, day_label  # explore imports nothing from here
 
@@ -470,12 +548,15 @@ def on_this_day(conn: sqlite3.Connection, now: Optional[datetime] = None,
             f" AND substr(i.saved_at, 1, 4) < ? ORDER BY i.saved_at DESC, i.id DESC",
             (*params, year)).fetchall())
 
-    widened = False
-    found = fetch(False)
-    if len(found) < 2:
-        wider = fetch(True)
-        if len(wider) > len(found):
-            found, widened = wider, True
+    if week is not None:
+        found, widened = fetch(week), week
+    else:
+        widened = False
+        found = fetch(False)
+        if len(found) < 2:
+            wider = fetch(True)
+            if len(wider) > len(found):
+                found, widened = wider, True
     if not found:
         return None
     years: dict[str, list[dict]] = {}
@@ -619,32 +700,6 @@ def rooms(conn: sqlite3.Connection, limit: Optional[int] = None,
             "covers": _covers(entries),
             "href": f"/search?{urlencode({'theme': row['theme']})}",
         })
-    return out
-
-
-def creators_shelf(conn: sqlite3.Connection, limit: int = 12,
-                   now: Optional[datetime] = None) -> list[dict]:
-    """Creators you keep coming back to, like books on a shelf: latest cover first."""
-    now = now or datetime.now(timezone.utc)
-    rows = conn.execute(
-        f"SELECT coalesce(creator_handle, creator_name) AS k, count(*) AS n,"
-        f" max(saved_at) AS latest, min(saved_at) AS first FROM items"
-        f" WHERE {RESOLVED} AND coalesce(creator_handle, creator_name) IS NOT NULL GROUP BY k HAVING count(*) >= 2"
-        f" ORDER BY n DESC, latest DESC LIMIT ?", (limit,)).fetchall()
-    out = []
-    for row in rows:
-        latest = _items_where(conn, "coalesce(creator_handle, creator_name) = ?", (row["k"],), limit=1)
-        if not latest:
-            continue
-        try:
-            days = (now - datetime.fromisoformat(row["latest"].replace("Z", "+00:00"))).days
-        except (TypeError, ValueError):
-            days = 9999
-        fact = ("Latest today" if days < 1 else
-                f"Latest {days} {_plural(days, 'day')} ago" if days <= 30 else
-                f"Since {row['first'][:4]}")
-        out.append({"name": _creator_label(latest[0]), "count": row["n"], "fact": fact,
-                    "item": latest[0], "href": f"/creator/{quote(row['k'])}"})
     return out
 
 

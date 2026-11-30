@@ -300,7 +300,7 @@ class TestThePage:
 
     def test_the_ways_in(self, client, october):
         assert 'href="/rewind/2026-10">' in client.get("/").text and "October Rewind" in client.get("/").text
-        assert 'href="/rewind"' in client.get("/browse").text
+        assert 'href="/rewind"' in client.get("/stats?tz=America/New_York").text   # "Play your latest month as a story"
 
     def test_today_offers_it_only_with_something_to_show(self, client, conn):
         db.upsert_item(conn, {"canonical_url": "https://example.com/1", "shared_url": "x", "platform": "tiktok",

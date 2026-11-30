@@ -58,17 +58,23 @@ class TestThePage:
         page = client.get("/stats").text
         assert "Needs a TikTok export" in page and 'href="/sync#exports"' in page
 
-    def test_it_opens_the_latest_month(self, client, october):
+    def test_it_opens_the_dashboard(self, client, october):
         r = client.get("/stats?tz=America/New_York", follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"] == "/stats/2026-10?tz=America%2FNew_York"
+        assert r.status_code == 200
+        assert '<h1 class="rr-h-l">Stats</h1>' in r.text and "What's in here" in r.text
+
+    def test_an_old_month_address_opens_the_dashboard_on_it(self, client, october):
+        r = client.get("/stats/2026-10?tz=America/New_York", follow_redirects=False)
+        assert r.status_code == 301
+        assert r.headers["location"] == "/stats?range=2026-10&source=tiktok&tz=America%2FNew_York"
 
     def test_the_month_in_full(self, client, october):
-        page = client.get("/stats/2026-10?tz=America/New_York").text
-        assert "<h1 class=\"rr-h-l\">October 2026</h1>" in page
-        assert 'href="/rewind/2026-10">' in page and "Play as a story" in page
+        page = client.get("/stats?range=2026-10&source=tiktok&tz=America/New_York").text
+        assert "<title>October 2026 · Stats · Faves</title>" in page
+        assert 'href="/rewind/2026-10">' in page and "as a story" in page
         # Every month, this one lit, each a way to its month.
-        cols = re.findall(r'<a class="st-col( is-on)?" href="(/stats/[\d-]+)"', page)
-        assert cols == [("", "/stats/2026-09"), (" is-on", "/stats/2026-10")]
+        cols = re.findall(r'<a class="st-col( is-on)?" href="(/stats\?range=[\d-]+&amp;source=tiktok)"', page)
+        assert cols == [("", "/stats?range=2026-09&amp;source=tiktok"), (" is-on", "/stats?range=2026-10&amp;source=tiktok")]
         assert 'data-h-opened="100.0"' in page and 'data-n-liked="6"' in page
         assert "October 2026: 23 opened · 6 likes · 4 saves · 4 searches" in page
         # Five numbers, each against September.
@@ -84,12 +90,16 @@ class TestThePage:
         js = client.get("/static/museum.js").text
         assert "statsTrend" in js and "data-h-" in js
 
-    @pytest.mark.parametrize("path", ["/stats/2026-13", "/stats/2026-07"])
+    @pytest.mark.parametrize("path", ["/stats/2026-13", "/stats/26-10", "/stats/2026-1"])
     def test_no_such_month(self, client, october, path):
-        assert client.get(path).status_code == 404
+        assert client.get(path, follow_redirects=False).status_code == 404
+
+    def test_a_month_with_nothing_says_so(self, client, october):
+        page = client.get("/stats?range=2026-07&source=tiktok&tz=America/New_York").text
+        assert "No TikTok history for July 2026." in page and "September 2026 to October 2026" in page
 
     def test_the_ways_in(self, client, october):
         story = client.get("/rewind/2026-10?tz=America/New_York").text
-        assert 'href="/stats/2026-10">' in story and "See it all on one page" in story
+        assert 'href="/stats?range=2026-10&amp;source=tiktok#tiktok">' in story and "See it all on one page" in story
         assert story.count('class="rw-card') == 6
         assert 'href="/stats"' in client.get("/browse").text

@@ -289,7 +289,12 @@ def attention(conn: sqlite3.Connection, key: str, tz: Optional[ZoneInfo] = None)
     saved than on everything else."""
     tz = tz or timezone.utc
     start, end = _bounds(key, tz)
-    lo, hi = _utc(start), _utc(end)
+    return attention_between(conn, _utc(start), _utc(end), tz)
+
+
+def attention_between(conn: sqlite3.Connection, lo: str, hi: str, tz: Optional[ZoneInfo] = None) -> Optional[dict]:
+    """:func:`attention` for any stretch of time, ``lo`` to ``hi`` in UTC."""
+    tz = tz or timezone.utc
     rows = conn.execute(
         "SELECT at, ref FROM activity WHERE platform = 'tiktok' AND kind = 'watch' AND at >= ? AND at < ?"
         " ORDER BY at", (lo, hi)).fetchall()
@@ -476,5 +481,58 @@ def month(conn: sqlite3.Connection, key: str, tz: Optional[ZoneInfo] = None,
         "creators": top, "looked_at": total,
         "themes": themes, "jump": jump,
         "searched": len(searched), "searches": [w for w, _ in words.most_common(n_searches)],
+        "tz": getattr(tz, "key", "UTC"),
+    }
+
+
+def span(conn: sqlite3.Connection, start: datetime, end: datetime, tz: Optional[ZoneInfo] = None,
+         name: str = "", creators: int = 10, topics: Optional[int] = None,
+         searches: int = 20) -> Optional[dict]:
+    """What :func:`month` says, for any stretch of time -- a year, or all of
+    it -- without comparing it to the one before: the numbers, the clock and
+    the week, how you watched, who and what you liked and saved, and what you
+    searched for. None when there is nothing in it."""
+    tz = tz or timezone.utc
+    lo, hi = _utc(start), _utc(end)
+    rows = conn.execute(
+        "SELECT kind, at, ref FROM activity WHERE platform = 'tiktok' AND at >= ? AND at < ?",
+        (lo, hi)).fetchall()
+    watched = [_when(r["at"], tz) for r in rows if r["kind"] == "watch"]
+    searched = [r["ref"] for r in rows if r["kind"] == "search"]
+    if not watched and not any(r["kind"] == "like" for r in rows):
+        return None
+
+    clock = [[0] * 24 for _ in range(7)]
+    for t in watched:
+        clock[t.weekday()][t.hour] += 1
+    weekdays = [sum(row) for row in clock]
+    busiest = max(((d, h) for d in range(7) for h in range(24)), key=lambda dh: clock[dh[0]][dh[1]])
+
+    videos, likes = _videos(conn, lo, hi)
+    who, names, what, total = _mix(videos)
+    top = [{"name": names[k], "handle": k if k.startswith("@") else "", "count": n, "was": ""}
+           for k, n in who.most_common(creators)]
+    named = [(t, n) for t, n in what.most_common() if t]
+    shown = named if topics is None else named[:topics]
+    rest = total - sum(n for _, n in shown)
+    themes = [{"name": t, "count": n, "share": round(100 * n / total)} for t, n in shown]
+    if rest and total:
+        themes.append({"name": "Everything else", "count": rest, "share": round(100 * rest / total), "rest": True})
+
+    att = attention_between(conn, lo, hi, tz)
+    words = Counter(s.strip().lower() for s in searched if s.strip())
+    return {
+        "name": name, "opened": len(watched),
+        "hours": att["hours"] if att else 0, "attention": att,
+        "clock": clock, "peak": max(max(r) for r in clock), "weekdays": weekdays,
+        "busiest": {"day": DAYS[busiest[0]], "hour": busiest[1]} if watched else None,
+        "busiest_day": DAYS[weekdays.index(max(weekdays))] if watched else None,
+        "liked": likes["liked"], "kept": likes["kept"], "waiting": likes["waiting"],
+        "saved": conn.execute(
+            "SELECT count(*) FROM items WHERE platform = 'tiktok' AND saved_at >= ? AND saved_at < ?",
+            (lo, hi)).fetchone()[0],
+        "creators": top, "looked_at": total, "themes": themes, "jump": None,
+        "searched": len(searched), "searches": [w for w, _ in words.most_common(searches)],
+        "first": min(watched) if watched else None, "last": max(watched) if watched else None,
         "tz": getattr(tz, "key", "UTC"),
     }

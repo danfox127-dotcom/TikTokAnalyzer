@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% from "_card.html" import card, salon, threads %}
 {% from "_icons.html" import icon %}
-{% set nav = 'search' %}
-{% if filters.narrowing() or filters.q %}{% set back = '/search' %}{% set back_label = 'Search' %}{% set here = heading %}{% else %}{% set here = 'Search' %}{% endif %}
+{% from "_browse.html" import browse_head %}
+{#- Search lives in Browse: its results wear Browse's head, with no tab
+    chosen, and Back goes to Browse. Every /search address still works. -#}
+{% set nav = 'browse' %}{% set back = '/browse' %}{% set back_label = 'Browse' %}{% set here = heading %}
 {% block title %}{{ heading }} · Faves{% endblock %}
 
 {#- A group's filters, each a titled list. Every option is a plain link. -#}
@@ -30,20 +32,7 @@
 {% endmacro %}
 
 {% block content %}
-<section class="explore-head">
-  <form class="rr-search refine" action="/search" method="get" role="search" data-suggest>
-    <label class="rr-search-field">{{ icon('search') }}
-      <input type="search" name="q" value="{{ filters.q }}" autocomplete="off" spellcheck="false"
-             placeholder="{% if filters.narrowing() %}Search within these{% else %}A dish, a creator, a feeling, a date…{% endif %}"
-             aria-label="Search">
-      {% for name, value in filters.narrowing().items() %}
-        <input type="hidden" name="{{ name }}" value="{{ value }}">
-      {% endfor %}
-      {% if filters.sort %}<input type="hidden" name="sort" value="{{ filters.sort }}">{% endif %}
-      <button class="rr-btn rr-btn--primary" type="submit">Search</button>
-    </label>
-  </form>
-</section>
+{{ browse_head(tab, filters=filters, compact=true) }}
 
 {#- One row of filter buttons. Each is a <details>: it opens as a sheet from
     the bottom on a phone, a panel on a wide screen, with no script at all;
