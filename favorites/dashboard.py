@@ -303,8 +303,26 @@ def instagram(conn: sqlite3.Connection, rng: Range, tz) -> dict:
         "SELECT substr(at, 1, 7) AS m, count(*) AS n FROM activity WHERE platform = 'instagram' AND kind = 'like'"
         " AND at >= ? AND at < ? GROUP BY m ORDER BY m", (lo, hi)).fetchall()]
     any_history = conn.execute("SELECT 1 FROM activity WHERE platform = 'instagram' LIMIT 1").fetchone()
+    comment_likes = conn.execute("SELECT count(*) FROM activity WHERE platform = 'instagram'"
+                                 " AND kind = 'comment_like' AND at >= ? AND at < ?", (lo, hi)).fetchone()[0]
+    # Whose posts, and what about: from what the download said of each liked post.
+    liked = ("FROM activity a JOIN videos v ON v.platform = 'instagram' AND v.external_id = a.ref"
+             " WHERE a.platform = 'instagram' AND a.kind = 'like' AND a.at >= ? AND a.at < ?")
+    accounts = [{"name": r["name"] or r["handle"], "handle": r["handle"], "count": int(r["n"]), "was": None}
+                for r in conn.execute(
+                    f"SELECT v.creator_handle AS handle, max(v.creator_name) AS name, count(*) AS n {liked}"
+                    " AND v.creator_handle IS NOT NULL GROUP BY v.creator_handle ORDER BY n DESC, handle LIMIT 8",
+                    (lo, hi)).fetchall()]
+    firsts: Counter = Counter()
+    for r in conn.execute(f"SELECT v.themes AS themes {liked}", (lo, hi)).fetchall():
+        found = rewind._themes(r["themes"])
+        firsts[found[0] if found else ""] += 1
+    described = sum(firsts.values())
+    topics = [{"name": t, "count": n, "share": round(100 * n / described)}
+              for t, n in firsts.most_common() if t][:6]
     return {"years": years, "years_most": max([n for _, n in years] + [1]),
             "likes": likes, "months": months, "months_most": max([n for _, n in months] + [1]),
+            "comment_likes": comment_likes, "accounts": accounts, "topics": topics, "described": described,
             "history": bool(any_history)}
 
 

@@ -668,9 +668,10 @@ Then, top to bottom (`dashboard.py`, `templates/stats.html`):
   *Every month's numbers* opens them as a table), then the range in full: how
   you watched, the clock, top creators, topics and searches. A month adds its
   five numbers against the month before and day by day, and *Play as a story*.
-- **Instagram.** Your Instagram saves by year, and likes month by month once
-  Instagram's download has been read. Until then it says what the download
-  adds and how to ask for it.
+- **Instagram.** Your Instagram saves by year; with its download's likes,
+  likes month by month, whose posts you like most and what about, and how
+  many comments you liked. Until then it says what the download adds and how
+  to ask for it.
 - **What they know.** What TikTok's file says about you (below), with a place
   for Instagram's beside it.
 
@@ -768,8 +769,8 @@ look.
 
 Request the export in Instagram under **Accounts Center → Your information and
 permissions → Download your information**. Choose **Some of your information**,
-tick **Saved**, and set **Format: JSON** — the default is HTML, which is far
-harder to read reliably.
+tick **Saved** (and **Likes**, for Stats), and set **Format: JSON** — the
+default is HTML, which is far harder to read reliably.
 
 ```bash
 python -m favorites.importers.instagram_export ~/Downloads/instagram-export --list
@@ -795,6 +796,18 @@ pictures come from the link-preview route* above. Posts since deleted or made
 private have none to give, and keep their caption card.
 
 Reels are recorded as short-form video, the same as TikToks and YouTube Shorts.
+
+**Likes are history, not saves.** With **Likes** ticked, the download holds
+`likes/liked_posts.json` (every post you liked, when, and its author) and
+`liked_comments.json`. Likes go into `activity` as Instagram's history, the
+way TikTok's watch history does, and fill in the Instagram part of *Stats*:
+likes month by month, whose posts you like most, and what about. Each liked
+post's author and topics are kept beside it in `videos` — worked out from its
+caption and hashtags as it's read, without keeping the caption. Liked
+comments keep only when, and on which post: never the comment, never who
+wrote it. A second download adds only what the first didn't have, and the
+watched folder reads Instagram downloads already in it once more for their
+likes (`watch.READS`).
 
 **Meta's exports garble every accent and emoji** — an apostrophe arrives as
 `â€™`, an emoji as four symbols of noise. The importer repairs this as it reads,

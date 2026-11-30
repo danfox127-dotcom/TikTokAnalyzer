@@ -83,7 +83,7 @@ def detect(path: Path) -> Optional[str]:
     if path.is_file() and path.suffix.lower() == ".json":
         if tiktok_export.EXPORT_FILE.search(name):
             return "tiktok"
-        if name == instagram_export.SAVED_FILE:
+        if name in (instagram_export.SAVED_FILE, instagram_export.LIKES_FILE):
             return "instagram"
         return None
     if path.is_dir() and not _FOLDER_NAMES.search(name):
@@ -94,7 +94,7 @@ def detect(path: Path) -> Optional[str]:
     bases = {PurePosixPath(n).name for n in names}
     if any(tiktok_export.EXPORT_FILE.search(b) for b in bases):
         return "tiktok"
-    if instagram_export.SAVED_FILE in bases:
+    if instagram_export.SAVED_FILE in bases or instagram_export.LIKES_FILE in bases:
         return "instagram"
     if any(n.lower().endswith(".csv") and youtube_takeout._in_playlists_folder(n) for n in names):
         return "takeout"
@@ -105,8 +105,8 @@ def detect(path: Path) -> Optional[str]:
 #: still in the folder are then read once more, for what it now keeps.
 #: (2: TikTok's watch history, likes and searches, for Rewind.
 #: 3: the summary of what TikTok keeps, for What TikTok knows.
-#: 4: the videos you shared, for Rescue.)
-READS = {"tiktok": 4}
+#: 4: the videos you shared, for Rescue. Instagram 2: your likes, for Stats.)
+READS = {"tiktok": 4, "instagram": 2}
 
 
 def import_key(fp: str, kind: str) -> str:
@@ -140,12 +140,18 @@ def import_one(conn: sqlite3.Connection, path: Path, kind: str) -> dict:
                 "already": r["favorites"]["skipped_existing"],
                 "in_export": r["favorites_in_export"]}
     if kind == "instagram":
-        posts = instagram_export.read_saved(path)
+        try:
+            posts = instagram_export.read_saved(path)
+        except FileNotFoundError:          # a download of likes alone
+            posts = []
         collections = instagram_export.read_collections(path)
         r = instagram_export.import_saved(conn, posts)
         instagram_export.import_collections(
             conn, collections, {p["url"]: p["saved_at"] for p in posts})
-        return {"added": r["imported"], "already": r["already_present"], "in_export": len(posts)}
+        liked = instagram_export.import_likes(
+            conn, instagram_export.read_likes(path), instagram_export.read_comment_likes(path))
+        return {"added": r["imported"], "already": r["already_present"], "in_export": len(posts),
+                "likes": liked["likes"]}
     if kind == "takeout":
         chosen = youtube_takeout._selected(youtube_takeout.read_takeout(path), include_likes=False)
         r = youtube_takeout.import_playlists(conn, chosen)

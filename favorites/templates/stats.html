@@ -342,7 +342,22 @@
       {% endfor %}
     </div>
     {% else %}<p class="st-note">No Instagram likes in {{ rng.label }}.</p>{% endif %}
+    {% if ig.comment_likes %}<p class="st-note">And {{ num(ig.comment_likes) }} {{ 'comment' if ig.comment_likes == 1 else 'comments' }} liked: Faves keeps when, never the comment or who wrote it.</p>{% endif %}
   </div>
+  {% if ig.accounts or ig.topics %}
+  <div class="st-grid">
+    <section class="st-panel tone-pink" aria-labelledby="ig-who-t">
+      <div class="st-panel-head"><h3 id="ig-who-t">Whose posts you like</h3></div>
+      {% if ig.accounts %}{{ ranks(ig.accounts, ig.accounts[0].count) }}{% else %}<p class="st-note">No authors in this range.</p>{% endif %}
+    </section>
+    <section class="st-panel tone-butter" aria-labelledby="ig-what-t">
+      <div class="st-panel-head"><h3 id="ig-what-t">What you like</h3></div>
+      {% if ig.topics %}{{ topic_bars(ig.topics) }}
+        <p class="st-note">Share of the {{ num(ig.described) }} posts you liked, by their captions and hashtags.</p>
+      {% else %}<p class="st-note">No topics yet.</p>{% endif %}
+    </section>
+  </div>
+  {% endif %}
   {% else %}
   <div class="st-panel is-wide dash-ask">
     <h3>What your Instagram download adds</h3>
