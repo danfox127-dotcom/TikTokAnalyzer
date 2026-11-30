@@ -213,7 +213,8 @@ class TestSavingInPlace:
 class TestGettingAround:
     def test_the_tab_bar(self, client, library):
         tabs = re.search(r'<nav class="rr-tabbar".*?</nav>', client.get("/").text, re.S).group(0)
-        assert [h for h in re.findall(r'href="([^"]+)"', tabs)] == ["/", "/search", "/shuffle", "/browse", "/more"]
+        # Search lives in Browse now; its place on the bar went to Stats.
+        assert [h for h in re.findall(r'href="([^"]+)"', tabs)] == ["/", "/browse", "/shuffle", "/stats", "/more"]
         assert 'data-sheet-open="more"' in tabs
 
     @pytest.mark.parametrize("path", ["/", "/more"])
@@ -250,13 +251,13 @@ class TestGettingAround:
         tabs = re.search(r'<nav class="rr-tabbar".*?</nav>', client.get(path).text, re.S).group(0)
         assert '<a href="/more" data-sheet-open="more" class="is-on" aria-current="page">' in tabs
 
-    @pytest.mark.parametrize("path", ["/", "/browse", "/search", "/more"])
+    @pytest.mark.parametrize("path", ["/", "/browse", "/more"])
     def test_the_tabs_own_pages_start_the_trail(self, client, library, path):
         page = client.get(path).text
         assert "<body class=\"rr\" data-root" in page and "data-back" not in page.split("</header>")[0]
 
     @pytest.mark.parametrize("path, parent", [
-        ("/search?theme=Undefined", "/search"), ("/topics/sort", "/topics"), ("/notes", "/more"),
+        ("/search?theme=Undefined", "/browse"), ("/search", "/browse"), ("/topics/sort", "/topics"), ("/notes", "/more"),
         ("/keep", "/more"), ("/year", "/more"), ("/sync", "/connections"), ("/connections", "/more"),
         ("/topics", "/browse")])
     def test_pages_below_the_tabs_have_a_way_back(self, client, library, path, parent):
@@ -266,7 +267,7 @@ class TestGettingAround:
 
     def test_a_save_names_itself_for_the_page_after(self, client, library):
         page = client.get(f"/item/{library['food'][0]}").text
-        assert '<a class="rr-back" href="/search" data-back>' in page
+        assert '<a class="rr-back" href="/browse" data-back>' in page
         assert 'data-here="Tomato salad"' in page
 
     def test_the_feed_closes_back_to_where_you_were(self, client, library):
@@ -307,10 +308,10 @@ class TestTodayAndBrowse:
     def test_browse_holds_what_today_left_out(self, client, library):
         page = client.get("/browse").text
         tabs = re.search(r'<nav class="browse-tabs".*?</nav>', page, re.S).group(0)
-        assert re.findall(r'href="([^"]+)"', tabs) == ["/browse", "/browse/creators", "/browse/dates"]
+        assert re.findall(r'href="([^"]+)"', tabs) == ["/browse", "/browse/creators", "/browse/when", "/browse/from"]
         assert '<a href="/browse" aria-current="page">' in tabs
         assert 'class="topic-grid"' in page
-        dates = client.get("/browse/dates").text
+        dates = client.get("/browse/when").text
         assert 'href="/month/2025-09"' in dates and "September 2025" in dates
         assert 'data-kind="recent"' not in dates  # Today already has it
 

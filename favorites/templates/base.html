@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:ital,wght@0,500;0,600;0,800;1,600&display=swap">
-<link rel="stylesheet" href="/static/style.css?v=34">
+<link rel="stylesheet" href="/static/style.css?v=35">
 <script src="/static/museum.js?v=21" defer></script>
 </head>
 {% from "_icons.html" import icon %}
@@ -29,8 +29,10 @@
 {% set back_label = back_label|default('Back') %}
 {% set chrome = chrome|default('') %}
 {% set more_pages = ('more', 'keep', 'placards', 'year', 'sync', 'setup', 'connections') %}
-{#- Topics, a month, a creator: the pages Browse leads to. -#}
+{#- Topics, a month, a creator, search results: the pages Browse leads to. -#}
 {% set browse_pages = ('browse', 'rooms') %}
+{#- Your numbers: TikTok's months, the story of one, what TikTok knows. -#}
+{% set stats_pages = ('stats',) %}
 <body class="rr{% if chrome == 'deck' %} is-deck{% endif %}"{% if chrome == 'bare' %} data-off-trail{% elif not back %} data-root{% endif %}{% if here is defined %} data-here="{{ here }}"{% endif %}>
 <div class="rr-app rr-page">
 {% if chrome not in ('deck', 'bare') %}
@@ -40,9 +42,9 @@
   <span class="spacer"></span>
   <nav aria-label="Main">
     <a href="/"{% if nav == 'home' %} class="is-on" aria-current="page"{% endif %}>Today</a>
-    <a href="/search"{% if nav == 'search' %} class="is-on" aria-current="page"{% endif %}>Search</a>
-    <a href="/shuffle"{% if nav == 'shuffle' %} class="is-on" aria-current="page"{% endif %}>Shuffle</a>
     <a href="/browse"{% if nav in browse_pages %} class="is-on" aria-current="page"{% endif %}>Browse</a>
+    <a href="/shuffle"{% if nav == 'shuffle' %} class="is-on" aria-current="page"{% endif %}>Shuffle</a>
+    <a href="/stats"{% if nav in stats_pages %} class="is-on" aria-current="page"{% endif %}>Stats</a>
     <a href="/notes"{% if nav == 'placards' %} class="is-on" aria-current="page"{% endif %}>Notes</a>
   </nav>
   <div class="rr-mode" role="group" aria-label="Colour mode">
@@ -50,9 +52,9 @@
     <button type="button" data-mode="auto" aria-pressed="true" title="Follow this device">{{ icon('device') }}<span>Auto</span></button>
     <button type="button" data-mode="dark" aria-pressed="false" title="After hours">{{ icon('moon') }}<span>Night</span></button>
   </div>
-  {#- A way to the search page, not a second search box: the search page has
-      its own, which keeps your filters, and this one would silently start over. -#}
-  {% if nav != 'search' %}
+  {#- A way to search, not a second search box: Browse has the one, which
+      keeps your filters, and this one would silently start over. -#}
+  {% if nav not in browse_pages %}
   <a class="rr-btn rr-btn--icon rr-btn--quiet masthead-search" href="/search" aria-label="Search and filter everything you've kept">{{ icon('search') }}</a>
   {% endif %}
 </header>
@@ -76,9 +78,9 @@
 
 <nav class="rr-tabbar" aria-label="Main">
   <a href="/"{% if nav == 'home' %} class="is-on" aria-current="page"{% endif %}>{{ icon('home') }}Today</a>
-  <a href="/search"{% if nav == 'search' %} class="is-on" aria-current="page"{% endif %}>{{ icon('search') }}Search</a>
-  <a class="scoop{% if nav == 'shuffle' %} is-on{% endif %}" href="/shuffle" aria-label="Shuffle: swipe through your saves at random"{% if nav == 'shuffle' %} aria-current="page"{% endif %}><span class="ball">{{ icon('shuffle') }}</span>Shuffle</a>
   <a href="/browse"{% if nav in browse_pages %} class="is-on" aria-current="page"{% endif %}>{{ icon('rooms') }}Browse</a>
+  <a class="scoop{% if nav == 'shuffle' %} is-on{% endif %}" href="/shuffle" aria-label="Shuffle: swipe through your saves at random"{% if nav == 'shuffle' %} aria-current="page"{% endif %}><span class="ball">{{ icon('shuffle') }}</span>Shuffle</a>
+  <a href="/stats"{% if nav in stats_pages %} class="is-on" aria-current="page"{% endif %}>{{ icon('chart') }}Stats</a>
   <a href="/more" data-sheet-open="more"{% if nav in more_pages %} class="is-on" aria-current="page"{% endif %}>{{ icon('dots') }}More</a>
 </nav>
 {% if nav != 'more' %}{% call sheet('more', 'More') %}<div class="body">{{ more_links() }}</div>{% endcall %}{% endif %}

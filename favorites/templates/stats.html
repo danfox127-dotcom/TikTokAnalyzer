@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_rewind.html" import hr, clock, ranks, topic_bars, attention_bar, mins %}
-{% set nav = 'browse' %}
-{% set back = '/browse' %}{% set back_label = 'Browse' %}
+{% set nav = 'stats' %}
 {% block title %}{% if m %}{{ m.name }} {{ m.year }} · {% endif %}Your TikTok stats · Faves{% endblock %}
 {#- Rewind's month, all on one page to scroll: every month at a glance on
     top, then this one in full. Story cards and this page draw the same

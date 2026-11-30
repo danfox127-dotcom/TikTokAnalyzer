@@ -1,6 +1,7 @@
 """Browse: every topic on one screen, every creator, and your saves by date."""
 
 import re
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -84,7 +85,7 @@ class TestTopics:
         for name in names + [icon for _, icon, _ in looks.SEASON_LOOK.values()]:
             assert f"'{name}': '<" in ICONS, name
 
-    @pytest.mark.parametrize("path", ["/browse", "/browse/creators", "/browse/dates"])
+    @pytest.mark.parametrize("path", ["/browse", "/browse/creators", "/browse/when", "/browse/from"])
     def test_one_tab_at_a_time_and_browse_lit(self, client, library, path):
         page = client.get(path).text
         tabs = re.search(r'<nav class="browse-tabs".*?</nav>', page, re.S).group(0)
@@ -137,11 +138,146 @@ class TestCreators:
         assert museum.creator_count(library) == 4
 
 
-class TestDates:
+def saved(conn, n, when, platform="tiktok", title="a save", **more):
+    """A save made on ``when`` (a date or ``YYYY-MM-DD``)."""
+    item_id, _ = db.upsert_item(conn, {
+        "canonical_url": f"https://example.com/{platform}/{n}", "shared_url": "x", "platform": platform,
+        "resolve_status": "ok", "title": title, "saved_at": f"{when}T12:00:00+00:00", **more})
+    return item_id
+
+
+def years_back(n):
+    today = datetime.now(timezone.utc).date()
+    try:
+        return today.replace(year=today.year - n)
+    except ValueError:
+        return today.replace(year=today.year - n, day=28)
+
+
+class TestWhen:
+    """Years and Dates, as one tab: any date, every year, every month."""
+
     def test_your_saves_by_when(self, client, library):
-        page = client.get("/browse/dates").text
+        page = client.get("/browse/when").text
         assert "By month" in page and 'href="/month/2025-03"' in page and "The last month" in page
         assert "topic-grid" not in page and "creator-card" not in page
+        assert '<form class="when-pick" action="/browse/when" method="get">' in page
+
+    def test_today_in_other_years(self, client, conn):
+        saved(conn, 1, years_back(1), title="A year ago today")
+        saved(conn, 2, years_back(3), title="Three years ago today")
+        page = client.get("/browse/when").text
+        assert "On this day" in page and "A year ago today" in page and "Three years ago today" in page
+        day = years_back(0).strftime("%m-%d")
+        assert f'href="/search?day={day}"' in page
+
+    def test_a_date_you_pick(self, client, conn):
+        saved(conn, 1, years_back(1), title="A year ago today")
+        saved(conn, 2, years_back(3), title="Three years ago today")
+        picked = years_back(1)
+        page = client.get(f"/browse/when?date={picked.isoformat()}").text
+        assert "A year ago today" in page and "Three years ago today" not in page
+        assert f"{picked.day} " in page and "1 save that day" in page
+        assert f'href="/search?day={picked.strftime("%m-%d")}&amp;year={picked.year}"' in page
+        # The same day in other years, one tap each.
+        assert f'href="/browse/when?date={years_back(3).isoformat()}#day"' in page
+
+    def test_years_ago_are_shortcuts(self, client, conn):
+        saved(conn, 1, years_back(5))
+        page = client.get(f"/browse/when?date={years_back(5).isoformat()}").text
+        ago = re.search(r'<nav class="when-ago".*?</nav>', page, re.S).group(0)
+        assert re.findall(r">([^<]+)</a>", ago) == ["Every year", "1 year ago", "2 years ago", "3 years ago",
+                                                    "5 years ago", "10 years ago"]
+        assert f'href="/browse/when?date={years_back(5).isoformat()}#day" aria-current="true">5 years ago' in ago
+
+    def test_a_quiet_day_widens_to_its_week_unless_asked(self, client, conn):
+        picked = date(2023, 6, 15)
+        saved(conn, 1, "2023-06-17", title="Two days later")
+        def day_card(url):
+            page = client.get(url).text
+            return page[page.index('class="when-day"'):page.index('class="when-years"')]
+        card = day_card("/browse/when?date=2023-06-15")
+        assert "The week of 15 June 2023" in card and "Two days later" in card
+        card = day_card("/browse/when?date=2023-06-15&span=day")
+        assert "Nothing saved that day." in card and "Two days later" not in card
+        page = card
+        assert 'href="/browse/when?date=2023-06-15&amp;span=week#day"' in page
+        assert picked.isoformat() in page
+
+    @pytest.mark.parametrize("bad", ["nonsense", "2999-01-01", "1850-05-05"])
+    def test_a_date_that_cannot_be_falls_back_to_today(self, client, library, bad):
+        page = client.get(f"/browse/when?date={bad}").text
+        assert "On this day" in page
+
+    def test_every_year_at_a_glance(self, conn):
+        for n in range(3):
+            saved(conn, 10 + n, f"2024-0{n + 1}-10", title="#dogs")
+        saved(conn, 20, "2024-05-01", platform="instagram", title="#dogs")
+        for n in range(5):
+            saved(conn, 21 + n, f"2023-02-0{n + 1}")
+        for n, y in enumerate(("2011", "2014")):
+            saved(conn, 30 + n, f"{y}-07-01", platform="youtube")
+        found = museum.year_counts(conn)
+        years = {y["year"]: y for y in found["years"]}
+        assert list(years) == ["2024", "2023"]
+        assert years["2024"]["count"] == 4 and years["2024"]["months"][:5] == [1, 1, 1, 0, 1]
+        assert [(a["platform"], a["count"]) for a in years["2024"]["apps"]] == [("tiktok", 3), ("instagram", 1)]
+        assert years["2024"]["topic"] == "Dogs" and years["2024"]["href"] == "/search?year=2024"
+        # The thin years at the very start fold into one.
+        assert found["earlier"]["years"] == ["2011", "2014"] and found["earlier"]["count"] == 2
+        assert found["busiest"]["year"] == "2023"
+
+    def test_the_year_cards(self, client, library):
+        page = client.get("/browse/when").text
+        assert '<a class="year-card tone-lilac" href="/search?year=2025">' in page
+        assert 'class="app-tiktok" style="width: 100.0%"' in page
+
+    def test_old_addresses(self, client):
+        for old in ("/browse/dates", "/browse/years"):
+            resp = client.get(old, follow_redirects=False)
+            assert resp.status_code == 301 and resp.headers["location"] == "/browse/when"
+
+
+class TestFrom:
+    def test_which_app_how_long_what_kind(self, client, conn):
+        saved(conn, 1, "2020-01-01", platform="instagram", duration=30)
+        saved(conn, 2, "2024-01-01", duration=45)
+        saved(conn, 3, "2024-02-01", duration=400, format="video")
+        saved(conn, 4, "2024-03-01")
+        page = client.get("/browse/from").text
+        cards = re.findall(r'<a class="from-card app-card-(\w+)" href="([^"]+)">.*?<span class="n">([^<]+)</span>\s*'
+                           r'<span class="sub">([^<]+)</span>', page, re.S)
+        assert cards == [("tiktok", "/search?platform=tiktok", "3", "75% · since 2024"),
+                         ("instagram", "/search?platform=instagram", "1", "25% · since 2020")]
+        assert 'href="/search?length=under1"' in page and 'href="/search?length=3to10"' in page
+        assert "1 not measured yet" in page
+        assert 'href="/search?format=video">Long-form video <span class="n">1</span>' in page
+
+    def test_nothing_yet(self, client):
+        assert "Nothing to browse yet." in client.get("/browse/from").text
+
+
+class TestSearchLivesInBrowse:
+    @pytest.mark.parametrize("path", ["/browse", "/browse/creators", "/browse/when", "/browse/from"])
+    def test_one_search_box_on_every_tab(self, client, library, path):
+        page = client.get(path).text
+        assert page.count('name="q"') == 1
+        assert '<form class="rr-search browse-search" action="/search" method="get" role="search" data-suggest>' in page
+        # Browse has its own box, so the masthead's magnifier stays away.
+        assert "masthead-search" not in page
+
+    def test_results_wear_browse(self, client, library):
+        page = client.get("/search?q=pasta&theme=Food+%26+cooking").text
+        head = re.search(r'<header class="browse-head is-compact">.*?</header>', page, re.S).group(0)
+        assert 'value="pasta"' in head and '<input type="hidden" name="theme" value="Food &amp; cooking">' in head
+        assert "Search within these" in head and 'aria-current="page"' not in head
+        bar = re.search(r'<nav class="rr-tabbar".*?</nav>', page, re.S).group(0)
+        assert '<a href="/browse" class="is-on" aria-current="page">' in bar
+        assert page.count('name="q"') == 1
+
+    def test_finding_a_creator_is_who_not_q(self, client, library):
+        page = client.get("/browse/creators?who=whisk").text
+        assert "1 creator matches “whisk”" in page and 'name="who" value="whisk"' in page
 
 
 @pytest.mark.parametrize("name, letters", [
@@ -151,5 +287,5 @@ def test_initials(name, letters):
 
 
 def test_an_empty_library(client):
-    for path in ("/browse", "/browse/dates"):
+    for path in ("/browse", "/browse/when", "/browse/from"):
         assert "Nothing to browse yet." in client.get(path).text

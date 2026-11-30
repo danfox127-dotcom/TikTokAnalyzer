@@ -27,7 +27,7 @@ from contextlib import asynccontextmanager
 import os
 import secrets
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode, urlparse
@@ -911,12 +911,15 @@ REGULARS_SHOWN = 24
 
 @app.get("/browse/creators", response_class=HTMLResponse)
 def browse_creators(request: Request, sort: str = Query("", max_length=8),
-                    q: str = Query("", max_length=80), letter: str = Query("", max_length=1),
+                    who: str = Query("", max_length=80), q: str = Query("", max_length=80),
+                    letter: str = Query("", max_length=1),
                     all: int = Query(0), conn: sqlite3.Connection = Depends(get_db)):
     """Everyone you've saved from: the ones you return to as faces, the rest
-    from A to Z, a letter at a time. ``q`` finds anyone by name or handle."""
+    from A to Z, a letter at a time. ``who`` finds anyone by name or handle
+    (``q`` is the old name for it: Browse's own search box is ``q`` now)."""
     everyone = museum.creator_index(conn)
-    words = q.strip().lower()
+    who = who or q
+    words = who.strip().lower()
     if words:
         everyone = [c for c in everyone if words in (c["name"] or "").lower()
                     or words.lstrip("@") in (c["handle"] or c["key"]).lower()]
@@ -929,7 +932,7 @@ def browse_creators(request: Request, sort: str = Query("", max_length=8),
     letters = sorted({c["letter"] for c in others}, key=lambda x: (x == "#", x))
     letter = letter.lower() if letter.lower() in letters else (letters[0] if letters else "")
     return templates.TemplateResponse(request, "browse_creators.html", {
-        "tab": "creators", "sort": "az" if sort == "az" else "", "words": q.strip(),
+        "tab": "creators", "sort": "az" if sort == "az" else "", "words": who.strip(),
         "regulars": regulars if (all or words) else regulars[:REGULARS_SHOWN],
         "regular_total": len(regulars),
         "others": others[:200] if words else [c for c in others if c["letter"] == letter],
@@ -951,21 +954,90 @@ def browse_no_creator(request: Request, conn: sqlite3.Connection = Depends(get_d
     })
 
 
-@app.get("/browse/dates", response_class=HTMLResponse)
-def browse_dates(request: Request, conn: sqlite3.Connection = Depends(get_db)):
-    """Your saves by when: this day in other years, this week, the season,
-    every month, and shelves you might not think to ask for."""
+#: The "years ago" shortcuts on the When tab.
+YEARS_AGO = (1, 2, 3, 5, 10)
+
+
+def _in_year(day: date, year: int) -> date:
+    """The same date in another year; 29 February becomes the 28th."""
+    try:
+        return day.replace(year=year)
+    except ValueError:
+        return day.replace(year=year, day=28)
+
+
+def _long_date(day: date) -> str:
+    return f"{day.day} {museum.MONTH_NAMES[day.month - 1]} {day.year}"
+
+
+@app.get("/browse/when", response_class=HTMLResponse)
+def browse_when(request: Request, on: str = Query("", alias="date", max_length=10),
+                span: str = Query("", max_length=4), conn: sqlite3.Connection = Depends(get_db)):
+    """Your saves by when. Today in other years, or any date you pick -- a
+    year ago, five years ago -- that day alone or the week around it; then
+    every year at a glance, the last twelve months, the week and the season."""
     now = datetime.now(timezone.utc)
-    return templates.TemplateResponse(request, "browse_dates.html", {
-        "tab": "dates",
+    today = now.date()
+    try:
+        picked = date.fromisoformat(on) if on else None
+    except ValueError:
+        picked = None
+    if picked and (picked >= today or picked.year < 1990):
+        picked = None
+    week = {"day": False, "week": True}.get(span)        # None: whichever has something
+
+    def here(**params) -> str:
+        params = {k: v for k, v in params.items() if v}
+        return "/browse/when" + ("?" + urlencode(params) if params else "")
+
+    shown = picked or today
+    day_view = otd = None
+    if picked:
+        wide = bool(week)
+        items, found = museum.day_saves(conn, picked, wide)
+        if week is None and not found:
+            wide = True
+            items, found = museum.day_saves(conn, picked, True)
+        query = {"day": picked.strftime("%m-%d"), "year": picked.year, **({"week": 1} if wide else {})}
+        day_view = {
+            "label": _long_date(picked), "saves": items, "count": found, "week": wide,
+            "href": "/search?" + urlencode(query),
+            "others": [(y, n, here(date=_in_year(picked, int(y)).isoformat(), span=span))
+                       for y, n in museum.day_years(conn, picked.strftime("%m-%d"), wide)
+                       if y != str(picked.year) and _in_year(picked, int(y)) < today],
+        }
+    else:
+        otd = museum.on_this_day(conn, now=now, week=week)
+        wide = otd["widened"] if otd else bool(week)
+    on_param = picked.isoformat() if picked else ""
+    return templates.TemplateResponse(request, "browse_when.html", {
+        "tab": "when",
+        "picked": picked, "shown": shown, "today": today.isoformat(),
+        "month_short": museum.MONTH_NAMES[shown.month - 1][:3], "day_view": day_view, "on_this_day": otd,
+        "wide": wide,
+        "spans": {"day": here(date=on_param, span="day"), "week": here(date=on_param, span="week")},
+        "agos": [("Every year", here(span=span), not picked)] + [
+            (f"{n} {'year' if n == 1 else 'years'} ago", here(date=_in_year(today, today.year - n).isoformat(), span=span),
+             picked == _in_year(today, today.year - n)) for n in YEARS_AGO],
+        "years": museum.year_counts(conn),
         # The first shelf is "Recently saved", which Today already shows.
         "shelves": museum.shelves(conn, now=now, max_shelves=5)[1:],
-        "on_this_day": museum.on_this_day(conn, now=now),
         "season": museum.season_room(conn, now=now),
-        "week": museum.week_digest(conn, now=now),
+        "week_digest": museum.week_digest(conn, now=now),
         "months": museum.months(conn),
         "year_now": now.strftime("%Y"),
         "digest": museum.digest(conn, days=30, now=now),
+        **_browse_counts(conn),
+    })
+
+
+@app.get("/browse/from", response_class=HTMLResponse)
+def browse_from(request: Request, conn: sqlite3.Connection = Depends(get_db)):
+    """Where your saves came from -- TikTok, Instagram, YouTube, the web --
+    and how long they run."""
+    return templates.TemplateResponse(request, "browse_from.html", {
+        "tab": "from", "platforms": museum.platform_counts(conn),
+        "lengths": museum.length_counts(conn), "formats": museum.format_counts(conn),
         **_browse_counts(conn),
     })
 
@@ -997,7 +1069,7 @@ def search_page(request: Request, conn: sqlite3.Connection = Depends(get_db)):
         "pull": explore.pull(f, facets, items) if items else [],
         "elsewhere": elsewhere,
         "saved_on": [profiles.PROFILES[p][0] for p in saved_on if p in profiles.PROFILES],
-        "own_search": True,
+        "tab": "",
         "sorts": explore.SORTS,
         "q": f.q,
         "total": total,
@@ -1066,7 +1138,9 @@ def tidy_page(request: Request, conn: sqlite3.Connection = Depends(get_db)):
 
 # The old names (rooms, placards) still lead somewhere, for bookmarks and
 # Shortcuts made before the rename.
-OLD_PAGES = {"/rooms": "/topics", "/rooms/tidy": "/topics/sort", "/placards": "/notes"}
+OLD_PAGES = {"/rooms": "/topics", "/rooms/tidy": "/topics/sort", "/placards": "/notes",
+             # Years and Dates became one tab, When.
+             "/browse/dates": "/browse/when", "/browse/years": "/browse/when"}
 
 
 def _moved(new: str):
@@ -1856,7 +1930,7 @@ def rescue_page(request: Request, conn: sqlite3.Connection = Depends(get_db)):
     that aren't in Faves, one screen at a time: keep it, pass, or flick on."""
     found = rescue.candidates(conn, None)
     return templates.TemplateResponse(request, "rescue.html", {
-        "items": found[:rescue.LIMIT], "total": len(found), "nav": "more", "q": "",
+        "items": found[:rescue.LIMIT], "total": len(found), "nav": "stats", "q": "",
     })
 
 

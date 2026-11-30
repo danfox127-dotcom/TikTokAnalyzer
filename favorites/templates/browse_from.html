@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_browse.html" import browse_head %}
+{% set nav = 'browse' %}
+{% set app_icon = {'tiktok': 'phone', 'instagram': 'camera', 'youtube': 'play', 'web': 'globe'} %}
+{% block title %}From · Browse · Faves{% endblock %}
+{% block content %}
+
+{{ browse_head(tab, total, topic_total, creator_total) }}
+
+{% if not platforms %}
+  <section class="rr-empty empty">
+    <div class="big" aria-hidden="true">🧭</div>
+    <h2 class="rr-h-m">Nothing to browse yet.</h2>
+    <p>Where your saves came from appears here as you save things. <a href="/">Save your first one from Today.</a></p>
+  </section>
+{% else %}
+
+<section class="browse-body from-body">
+  {#- One bar for the whole library, then a card per app. -#}
+  <div class="from-split">
+    <h2 class="rr-h-m">Where your saves came from</h2>
+    <span class="apps" role="img" aria-label="{% for p in platforms %}{{ p.label }} {{ p.count }}{{ ', ' if not loop.last }}{% endfor %}">
+      {%- for p in platforms %}<span class="app-{{ p.platform }}" style="width: {{ 100 * p.count / (platforms | sum(attribute='count')) }}%"></span>{% endfor -%}
+    </span>
+  </div>
+
+  <ul class="from-grid">
+    {% for p in platforms %}
+      <li><a class="from-card app-card-{{ p.platform }}" href="{{ p.href }}">
+        <span class="ic app-{{ p.platform }}">{{ icon(app_icon.get(p.platform, 'globe')) }}</span>
+        <span class="name">{{ p.label }}</span>
+        <span class="n">{{ '{:,}'.format(p.count) }}</span>
+        <span class="sub">{{ p.share }}%{% if p.since %} · since {{ p.since }}{% endif %}</span>
+      </a></li>
+    {% endfor %}
+  </ul>
+
+  {% if lengths.bands %}
+  <div class="from-lengths">
+    <div class="browse-sub"><h2 class="rr-h-m">How long</h2></div>
+    <p class="browse-line">Of the {{ '{:,}'.format(lengths.measured) }} saves Faves has measured.</p>
+    {% set longest = lengths.bands | map(attribute='count') | max %}
+    <ul class="length-list">
+      {% for b in lengths.bands %}
+        <li><a href="{{ b.href }}"><span class="t">{{ b.label }}</span>
+          <span class="bar"><span style="width: {{ [3, 100 * b.count / longest] | max }}%"></span></span>
+          <span class="n">{{ '{:,}'.format(b.count) }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% if lengths.unmeasured %}<p class="browse-line">{{ '{:,}'.format(lengths.unmeasured) }} not measured yet: Faves fills these in a few at a time.</p>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if formats %}
+  <div class="from-kinds">
+    <div class="browse-sub"><h2 class="rr-h-m">Kind</h2></div>
+    <ul class="rr-pills">
+      {% for f in formats %}<li><a class="rr-pill" href="{{ f.href }}">{{ f.label }} <span class="n">{{ f.count }}</span></a></li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+
+{% endif %}
+{% endblock %}

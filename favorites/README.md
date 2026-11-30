@@ -195,8 +195,25 @@ A search box is a fine way to find something you already remember, and useless
 for being reminded of something you forgot. So the front page, **Today**, is
 short: search, two big doors (Shuffle and Save copied link), *Recently saved*,
 one more shelf drawn by the date (the same all day, a different one tomorrow),
-and a door into **Browse** (`/browse`, the fourth tab), which holds everything
+and a door into **Browse** (`/browse`, the second tab), which holds everything
 else below. A topic's full list (`/topics`) sits under Browse.
+
+**Browse** is search and browsing in one place: the one search box sits at the
+top of every Browse tab, and four tabs are the ways in —
+
+- **Topics**: every topic on one screen, in its own colour with its own icon.
+- **Creators** (`/browse/creators`): the ones you return to as faces, everyone
+  else A to Z; `?who=` finds anyone by name or handle.
+- **When** (`/browse/when`): today in other years, or any date you pick (a
+  date field, or *1 · 2 · 3 · 5 · 10 years ago*), that day alone or the week
+  around it; then every year at a glance — how many, month by month, which
+  apps, its top topic — the last twelve months, this week and the season.
+  `/browse/dates` and `/browse/years` go here.
+- **From** (`/browse/from`): which app your saves came from, how long they
+  run, and Shorts against long videos.
+
+Search results (`/search?…`) wear the same head, with Browse lit and no tab
+chosen, so every old link and bookmark to them still works.
 
 - **Search first.** One question — *What are you looking for?* — and one big
   field. As you type it suggests saves (with their pictures), topics, hashtags,
@@ -249,7 +266,7 @@ without having to re-derive any of the numbers.
 Added to the home screen, Faves opens with no browser around it: no Back
 button, no address bar. So it carries its own.
 
-- **Tabs:** Today · Search · **Shuffle** · Browse · **More**. More is a sheet
+- **Tabs:** Today · Browse · **Shuffle** · Stats · **More**. More is a sheet
   holding everything else — Keep a link, Set up this phone, Give saves a topic,
   Notes, Sort things out, Your year, Rabbit hole, Connections, and Day/Night.
   (`/more` is the same list as a page.)
@@ -332,9 +349,8 @@ one the library inferred.
 ## Search and filters
 
 `/search` is the whole library, narrowed as far as you like. With nothing chosen
-it is everything, newest first. **Search** in the top bar goes there from every
-page, and the front page has a *Browse the collection* strip with your biggest
-themes, creators and platforms, each one click into the filtered view.
+it is everything, newest first. Its box is at the top of every Browse tab, and
+the magnifier in the top bar goes there from every other page.
 
 Beside the results, every way the library can be cut, each with a count —
 in the order people reach for them:
