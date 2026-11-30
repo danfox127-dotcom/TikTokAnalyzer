@@ -76,8 +76,9 @@ class TestTopics:
 
     def test_more_ways_in_stay_on_browse(self, client, library):
         page = client.get("/browse").text
-        for href in ("/rewind", "/stats", "/rescue", "/known", "/year", "/wander", "/topics/sort"):
+        for href in ("/stats", "/rescue", "/wander", "/topics/sort"):
             assert f'href="{href}"' in page
+        assert re.search(r'href="/stats\?range=\d{4}"', page)     # your year, in numbers
 
     def test_every_topic_has_an_icon_of_its_own(self):
         names = [icon for _, icon, _ in looks.THEME_LOOK.values()]

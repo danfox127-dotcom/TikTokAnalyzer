@@ -2,62 +2,203 @@
 {% from "_icons.html" import icon %}
 {% from "_rewind.html" import hr, clock, ranks, topic_bars, attention_bar, mins %}
 {% set nav = 'stats' %}
-{% block title %}{% if m %}{{ m.name }} {{ m.year }} · {% endif %}Your TikTok stats · Faves{% endblock %}
-{#- Rewind's month, all on one page to scroll: every month at a glance on
-    top, then this one in full. Story cards and this page draw the same
-    charts (_rewind.html). -#}
+{% block title %}{% if rng.kind != 'all' %}{{ rng.label }} · {% endif %}Stats · Faves{% endblock %}
+{#- Stats: one page to dig into. Two controls -- when, and which app --
+    drive everything below them, and every number is a way in: to the saves
+    behind it, or to a narrower range. The apps sit side by side, each
+    saying what it covers, rather than blended into one number. -#}
 {% macro num(n) %}{{ '{:,}'.format(n or 0) }}{% endmacro %}
 {% macro change(pct, name) %}{% if pct is none %}<span class="flat">no {{ name }} to compare</span>{% else %}{{ '↑' if pct > 0 else '↓' if pct < 0 else '=' }} {{ pct | abs }}% on {{ name }}{% endif %}{% endmacro %}
+{% macro find_icon(name) %}{% set paths = {'swap': 'M4 8h13l-3.5-3.5M20 16H7l3.5 3.5', 'star': 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z',
+  'trend': 'M4 17l5-5 4 4 7-8M15 8h5v5', 'clock': 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 7.5V12l3 2'} %}<span class="rr-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ paths[name] }}"/></svg></span>{% endmacro %}
+{% block main_class %}is-bands{% endblock %}
 {% block content %}
+{%- set showing_tt = source != 'instagram' %}{% set showing_ig = source != 'tiktok' %}
+{%- set m = tt.m if tt else none %}
+<div class="dash" data-rewind data-tz="{{ tz_key }}"{% if not zone_known %} data-tz-unknown{% endif %}>
 
-{% if not m %}
-<section class="page-head st-head">
-  <p class="rr-label">📊 Your TikTok stats</p>
-  <h1 class="rr-h-l">Needs a TikTok export</h1>
-  <p class="rr-muted">Every month you've spent on TikTok, on one page to scroll: how much, when, who and what.
-    It comes from your own data export. Request one, download it on your Mac, and it comes in by itself.</p>
-  <p><a class="rr-btn rr-btn--primary" href="/sync#exports">How to get your export</a></p>
-</section>
-{% else %}
-<div class="st" data-rewind data-tz="{{ m.tz }}"{% if not zone_known %} data-tz-unknown{% endif %}>
+<header class="dash-head">
+  <h1 class="rr-h-l">Stats</h1>
+  <p class="count-line">What you save, how you watch, and what the apps keep about you.</p>
 
-<section class="page-head st-head">
-  <p class="rr-label">📊 Your TikTok stats</p>
-  <h1 class="rr-h-l">{{ m.name }} {{ m.year }}</h1>
-  <p class="rr-muted">{% if m.coverage %}Your export covers {{ m.coverage }}. {% endif %}{% if m.tz == 'UTC' %}Times in UTC until this page learns your time zone.{% endif %}</p>
-  <div class="st-acts">
-    <a class="rr-btn rr-btn--primary" href="/rewind/{{ m.key }}">{{ icon('play') }}Play as a story</a>
-    <a class="rr-btn" href="/known">{{ icon('shield') }}What TikTok knows</a>
+  <nav class="dash-ranges" aria-label="When">
+    {% for o in options.years %}<a class="rr-pill{% if o.on %} is-on{% endif %}" href="{{ o.href }}"{% if o.on %} aria-current="true"{% endif %}>{{ o.label }}</a>{% endfor %}
+  </nav>
+  {% if options.months %}
+  <nav class="dash-months" aria-label="Months of {{ rng.year }}">
+    {% for o in options.months %}<a class="{% if o.on %}is-on{% endif %}{% if o.empty %} is-empty{% endif %}" href="{{ o.href }}"{% if o.on %} aria-current="true"{% endif %}>{{ o.label }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+  <nav class="dash-source" aria-label="Which app">
+    {% for o in options.sources %}<a class="src-{{ o.key }}{% if o.on %} is-on{% endif %}" href="{{ o.href }}"{% if o.on %} aria-current="true"{% endif %}><i aria-hidden="true"></i>{{ o.label }}</a>{% endfor %}
+  </nav>
+</header>
+
+{#- What's in here: each source on one timeline, so an empty chart says why. -#}
+{% if cover.lines %}
+<section class="dash-cover" aria-labelledby="cover-t">
+  <h2 id="cover-t" class="rr-h-m">What's in here</h2>
+  <p class="rr-muted">Each line is a source, on one timeline.{% if cover.mark %} The red box is {{ rng.label }}.{% endif %}</p>
+  <div class="cover-lines">
+    {% for l in cover.lines %}
+      <div class="cover-line">
+        <span class="lab">{{ l.label }}{% if l.from %} · {{ l.from }} to {{ l.to }}{% elif l.missing %} · {{ l.missing }}{% endif %}{% if l.stale %} <span class="stale">{{ l.age }}</span>{% endif %}</span>
+        <span class="track{% if not l.from %} is-missing{% endif %}">{% if l.from %}<span class="fill app-{{ l.app }}" style="left: {{ l.left }}%; width: {{ l.width }}%"></span>{% endif %}
+          {%- if cover.mark %}<span class="mark" style="left: {{ cover.mark.left }}%; width: {{ cover.mark.width }}%" aria-hidden="true"></span>{% endif %}</span>
+      </div>
+    {% endfor %}
+    <div class="ticks" aria-hidden="true">{% for y, at in cover.ticks %}<span style="left: {{ at }}%">{{ y }}</span>{% endfor %}<span class="now">now</span></div>
   </div>
-  <ul class="rr-pills is-scroll st-months" aria-label="Months">
-    {% for k in months %}<li><a class="rr-pill{% if k == m.key %} is-on{% endif %}" href="/stats/{{ k }}"{% if k == m.key %} aria-current="page"{% endif %}>{{ month_name(k)[:3] }} {{ k[:4] }}</a></li>{% endfor %}
+  {% set stale_tt = cover.lines | selectattr('app', 'equalto', 'tiktok') | selectattr('stale') | list %}
+  <p class="cover-acts">
+    {% if stale_tt or not (cover.lines | selectattr('app', 'equalto', 'tiktok') | selectattr('from') | list) %}<a class="rr-pill" href="/sync#exports">Get a fresh TikTok export</a>{% endif %}
+    {% if not ig.history %}<a class="rr-pill is-hook" href="#instagram">Add Instagram's download</a>{% endif %}
+  </p>
+</section>
+{% endif %}
+
+{#- The headline numbers. -#}
+<section class="dash-tiles" aria-label="{{ rng.label }} in numbers">
+  <h2 class="rr-label is-muted">From your library{% if source != 'all' %} · {{ source_label }}{% endif %}</h2>
+  <div class="tiles">
+    <a class="dash-tile tone-lilac" href="{{ lib.href }}"><span class="lab">Saves</span><span class="val">{{ num(lib.total) }}</span>
+      <span class="sub">{% if lib.prev %}{% if lib.change is none %}none in {{ lib.prev.label }}{% else %}{{ num(lib.prev.count) }} in {{ lib.prev.label }}{% if lib.prev.partial %} by now{% endif %}{% endif %}{% else %}since {{ lib.series[0].label if lib.series else '' }}{% endif %}</span></a>
+    <a class="dash-tile tone-pink" href="/browse/creators"><span class="lab">Creators</span><span class="val">{{ num(lib.creators) }}</span><span class="sub">you saved from</span></a>
+    {% set top = lib.topics[0] if lib.topics else none %}
+    <a class="dash-tile tone-butter" href="{{ top.href if top else '/browse' }}"><span class="lab">Top topic</span><span class="val is-word">{{ top.name if top else '—' }}</span><span class="sub">{% if top %}{{ top.count }} saves · {{ lib.topic_total }} topics in all{% endif %}</span></a>
+  </div>
+  {% if showing_tt %}
+  <h2 class="rr-label is-muted">From your TikTok history</h2>
+  {% if m %}
+  <div class="tiles">
+    <a class="dash-tile tone-sky" href="#tiktok"><span class="lab">Videos watched</span><span class="val">{{ num(m.opened) }}</span><span class="sub">{% if tt.month %}{{ change(tt.changes.opened, m.prev_name) }}{% else %}{{ m.busiest_day ~ 's are the busiest' if m.busiest_day else '' }}{% endif %}</span></a>
+    <a class="dash-tile tone-sky" href="#tiktok"><span class="lab">Hours <span class="rw-tag">estimate</span></span><span class="val">~{{ num(m.hours) }}</span><span class="sub">from the gaps between videos</span></a>
+    <a class="dash-tile tone-sky" href="#tiktok"><span class="lab">Likes</span><span class="val">{{ num(m.liked) }}</span><span class="sub">{% if m.liked %}{{ num(m.kept) }} kept in Faves{% else %}none in this range{% endif %}</span></a>
+  </div>
+  {% else %}
+  <p class="dash-empty">{% if tt.none %}<b>No TikTok history yet.</b> It comes from your own data export: <a href="/sync#exports">how to get it</a>.{% else %}<b>No TikTok history for {{ rng.label }}.</b> Your export covers {{ tt.covers.label }}; a fresh one adds everything since.{% endif %}</p>
+  {% endif %}
+  {% endif %}
+  {% if source == 'instagram' %}
+  <h2 class="rr-label is-muted">From your Instagram history</h2>
+  {% if ig.history %}
+  <div class="tiles"><a class="dash-tile tone-peach" href="#instagram"><span class="lab">Likes</span><span class="val">{{ num(ig.likes) }}</span><span class="sub">in {{ rng.label | lower if rng.kind == 'all' else rng.label }}</span></a></div>
+  {% else %}
+  <p class="dash-empty"><b>Waiting for your Instagram download.</b> Likes, viewing and searches arrive with it; your Instagram saves are counted above.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if findings %}
+<section class="dash-find" aria-labelledby="find-t">
+  <h2 id="find-t" class="rr-h-m">Worth knowing</h2>
+  <ul>
+    {% for f in findings %}<li><a href="{{ f.href }}"><span class="ic tone-{{ f.tone }}">{{ find_icon(f.icon) }}</span><span class="t">{{ f.text }}</span>{{ icon('right') }}</a></li>{% endfor %}
   </ul>
 </section>
+{% endif %}
 
-<div class="st-grid">
+<nav class="dash-jump" aria-label="On this page">
+  <a class="tone-lilac" href="#saves">What you save</a>
+  {% if showing_tt %}<a class="tone-sky" href="#tiktok">TikTok</a>{% endif %}
+  {% if showing_ig %}<a class="tone-peach" href="#instagram">Instagram</a>{% endif %}
+  <a class="tone-mint" href="#known">What they know</a>
+</nav>
 
-  {#- Every month: one column each, this month in the accent, the rest muted.
-      Each column is a way to its month; the table below holds every number. -#}
+{# ======================= What you save ======================= #}
+<section class="rr-band tone-lilac dash-band" id="saves" aria-labelledby="saves-t"><div class="inner band-pad">
+  <p class="rr-label">From your library · {{ source_label | lower if source == 'all' else source_label }}</p>
+  <h2 class="rr-h-m" id="saves-t">What you save</h2>
+
+  {% if lib.total %}
+  <div class="st-panel is-wide">
+    <div class="st-panel-head"><h3>Saves {% if rng.kind == 'all' %}each year{% elif rng.kind == 'year' %}each month of {{ rng.key }}{% else %}each day of {{ rng.label }}{% endif %}</h3></div>
+    <p class="st-note">{% if rng.kind == 'month' %}Tap a day to see its saves.{% else %}Tap a {{ 'year' if rng.kind == 'all' else 'month' }} to narrow the page to it.{% endif %}</p>
+    <div class="dash-cols{% if lib.series | length > 16 %} is-dense{% endif %}">
+      {% for s in lib.series %}
+        <a class="dash-col" href="{{ s.href }}" title="{{ s.label }}{% if rng.kind == 'month' %} {{ rng.label }}{% endif %}: {{ num(s.total) }} {{ 'save' if s.total == 1 else 'saves' }}{% for p, n in s.apps %} · {{ p | capitalize }} {{ n }}{% endfor %}">
+          <span class="v">{% if s.total and (lib.series | length <= 10 or s == lib.busiest) %}{{ num(s.total) }}{% endif %}</span>
+          <span class="plot"><span class="stack" style="height: {{ (100 * s.total / lib.most) | round(1) }}%">
+            {%- for p, n in s.apps %}<span class="app-{{ p }}" style="flex-grow: {{ n }}"></span>{% endfor -%}
+          </span></span>
+          <span class="lab">{% if lib.series | length <= 16 or loop.first or loop.index % 5 == 1 %}{{ s.label if rng.kind != 'all' else "'" ~ s.label[2:] }}{% endif %}</span>
+        </a>
+      {% endfor %}
+    </div>
+    <p class="when-legend" aria-hidden="true">{% for a in lib.apps %}<span class="app-{{ a.platform }}"></span>{{ a.label }} {{ a.share | round | int }}%{% endfor %}</p>
+  </div>
+
+  <div class="dash-two">
+    <div class="st-panel">
+      <div class="st-panel-head"><h3>Topics</h3><span class="rr-muted">{{ lib.topic_total }} in all</span></div>
+      <ul class="dash-topics">
+        {% set most = lib.topics[0].count if lib.topics else 1 %}
+        {% for t in lib.topics %}{% set lk = look(t.name) %}
+          <li><a href="{{ t.href }}"><span class="ic tone-{{ lk[0] }}">{{ icon(lk[1]) }}</span>
+            <span class="t"><b>{{ t.name }}</b><span class="bar tone-{{ lk[0] }}"><span style="width: {{ (100 * t.count / most) | round | int }}%"></span></span></span>
+            <span class="n">{{ t.count }} <small>· {{ t.share }}%</small></span></a></li>
+        {% endfor %}
+      </ul>
+      <a class="dash-more" href="/browse">Every topic →</a>
+    </div>
+    <div class="st-panel">
+      <div class="st-panel-head"><h3>Creators you come back to</h3><span class="rr-muted">{{ num(lib.creators) }} in all</span></div>
+      <ul class="dash-people">
+        {% for c in lib.people %}
+          <li><a href="{{ c.href }}"><span class="avatar tone-{{ c.tone }}" aria-hidden="true">{{ c.name | initials }}{% if c.picture %}<img src="{{ c.picture }}" alt="" loading="lazy" data-hide-broken>{% endif %}</span>
+            <span class="t"><b>{{ c.name }}</b>{% if c.handle %}<span>{{ c.handle }}</span>{% endif %}</span><span class="n">{{ c.count }}</span></a></li>
+        {% endfor %}
+      </ul>
+      <a class="dash-more" href="/browse/creators">Every creator, A to Z →</a>
+    </div>
+  </div>
+
+  <div class="dash-facts">
+    {% if lib.busiest and lib.series | length > 1 %}<a class="dash-fact" href="{{ lib.busiest.href }}"><span class="lab">Busiest {{ 'year' if rng.kind == 'all' else 'month' if rng.kind == 'year' else 'day' }}</span><span class="val">{{ lib.busiest.label }}{% if rng.kind == 'month' %} {{ rng.label[:3] }}{% endif %}</span><span class="sub">{{ num(lib.busiest.total) }} saves</span></a>{% endif %}
+    <div class="dash-fact"><span class="lab">Days you saved</span><span class="val">{{ num(lib.days) }}</span><span class="sub">longest run: {{ lib.streak }} {{ 'day' if lib.streak == 1 else 'days' }} in a row</span></div>
+    {% if lib.weekday %}<div class="dash-fact"><span class="lab">Favourite day</span><span class="val">{{ lib.weekday[0] }}</span><span class="sub">{{ num(lib.weekday[1]) }} saves</span></div>{% endif %}
+    {% if lib.no_topic %}<a class="dash-fact is-ask" href="/shuffle?theme=Undefined&amp;order=newest"><span class="lab">No topic yet</span><span class="val">{{ num(lib.no_topic) }}</span><span class="sub">give them one</span></a>{% endif %}
+    {% if lib.notes %}<a class="dash-fact" href="/notes"><span class="lab">With your note</span><span class="val">{{ num(lib.notes) }}</span><span class="sub">see your notes</span></a>{% endif %}
+    {% if lib.waiting %}<a class="dash-fact" href="/connections"><span class="lab">Still being looked up</span><span class="val">{{ num(lib.waiting) }}</span><span class="sub">in the whole library</span></a>{% endif %}
+  </div>
+  {% else %}
+  <p class="dash-empty"><b>No saves {{ 'yet' if rng.kind == 'all' else 'in ' ~ rng.label }}{% if source != 'all' %} from {{ source_label }}{% endif %}.</b> <a href="{{ options.years[0].href }}">Back to all time</a></p>
+  {% endif %}
+</div></section>
+
+{# ======================= TikTok ======================= #}
+{% if showing_tt %}
+<section class="rr-band tone-sky dash-band" id="tiktok" aria-labelledby="tt-t"><div class="inner band-pad">
+  <p class="rr-label">From your TikTok export{% if tt.covers %} · {{ tt.covers.label }}{% endif %}</p>
+  <h2 class="rr-h-m" id="tt-t">TikTok</h2>
+
+  {% if tt.none %}
+    <p class="dash-empty"><b>Needs a TikTok export.</b> Every month you've spent on TikTok, on one page: how much, when, who and what.
+      It comes from your own data export. Request one, download it on your Mac, and it comes in by itself.
+      <a class="rr-btn rr-btn--primary" href="/sync#exports">How to get your export</a></p>
+  {% else %}
+  <div class="st">
+  {#- Every month: one column each, the chosen range in the accent. -#}
   {%- set measures = [('opened', 'Videos', 'Videos opened each month.'), ('liked', 'Likes', 'Videos liked each month.'),
                       ('saved', 'Saves', 'TikToks saved to Faves each month.'), ('searched', 'Searches', 'Searches each month.'),
                       ('hours', 'Hours', 'Hours watched each month, estimated from the gaps between videos.')] %}
-  {%- set every = [1, ((trend | length) / 8) | round(0, 'ceil') | int] | max %}
+  {%- set every = [1, ((tt.shown | length) / 8) | round(0, 'ceil') | int] | max %}
   <section class="st-panel is-wide" aria-labelledby="st-trend-t">
     <div class="st-panel-head">
-      <h2 id="st-trend-t">Every month</h2>
+      <h3 id="st-trend-t">Every month</h3>
       <div class="rr-seg st-measure" role="group" aria-label="Show" hidden>
         {% for key, label, note in measures %}<button type="button" data-measure="{{ key }}" data-note="{{ note }} Tap a month to see it." aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}
       </div>
     </div>
     <p class="st-note" data-measure-note>Videos opened each month. Tap a month to see it.</p>
     <div class="st-cols" data-trend>
-      {% for t in trend %}{% set on = t.key == m.key %}
-        <a class="st-col{% if on %} is-on{% endif %}" href="/stats/{{ t.key }}"
-           {% for key, _, _ in measures %} data-h-{{ key }}="{{ (100 * t[key] / most[key]) | round(1) }}" data-n-{{ key }}="{{ num(t[key]) }}"{% endfor %}
+      {% for t in tt.shown %}{% set on = rng.kind != 'all' and t.key.startswith(rng.key) %}
+        <a class="st-col{% if on %} is-on{% endif %}" href="/stats?range={{ t.key }}{{ source_q }}"
+           {% for key, _, _ in measures %} data-h-{{ key }}="{{ (100 * t[key] / tt.most[key]) | round(1) }}" data-n-{{ key }}="{{ num(t[key]) }}"{% endfor %}
            aria-label="{{ t.name }} {{ t.year }}: {{ num(t.opened) }} videos opened, {{ num(t.liked) }} likes, {{ num(t.saved) }} saves, {{ num(t.searched) }} searches"
-           title="{{ t.name }} {{ t.year }}: {{ num(t.opened) }} opened · {{ num(t.liked) }} likes · {{ num(t.saved) }} saves · {{ num(t.searched) }} searches · about {{ num(t.hours) }} hours"{% if on %} aria-current="page"{% endif %}>
-          <span class="v">{% if on %}{{ num(t.opened) }}{% endif %}</span>
-          <span class="plot"><span class="bar" style="height: {{ (100 * t.opened / most.opened) | round(1) }}%"></span></span>
+           title="{{ t.name }} {{ t.year }}: {{ num(t.opened) }} opened · {{ num(t.liked) }} likes · {{ num(t.saved) }} saves · {{ num(t.searched) }} searches · about {{ num(t.hours) }} hours"{% if rng.key == t.key %} aria-current="page"{% endif %}>
+          <span class="v">{% if rng.key == t.key or (rng.kind != 'month' and (on or tt.shown | length <= 8)) %}{{ num(t.opened) }}{% endif %}</span>
+          <span class="plot"><span class="bar" style="height: {{ (100 * t.opened / tt.most.opened) | round(1) }}%"></span></span>
           <span class="lab">{% if on or loop.index0 % every == 0 %}{{ t.name[:3] }}{% if loop.first or t.key[5:] == '01' %}<small>{{ t.year }}</small>{% endif %}{% endif %}</span>
         </a>
       {% endfor %}
@@ -67,26 +208,31 @@
       <table>
         <thead><tr><th scope="col">Month</th><th scope="col">Opened</th><th scope="col">Likes</th><th scope="col">Saves</th><th scope="col">Searches</th><th scope="col">Hours</th><th scope="col">Flicked past</th></tr></thead>
         <tbody>
-          {% for t in trend | reverse %}<tr{% if t.key == m.key %} class="is-on"{% endif %}><th scope="row"><a href="/stats/{{ t.key }}">{{ t.name }} {{ t.year }}</a></th>
+          {% for t in tt.trend | reverse %}<tr{% if t.key == rng.key %} class="is-on"{% endif %}><th scope="row"><a href="/stats?range={{ t.key }}{{ source_q }}">{{ t.name }} {{ t.year }}</a></th>
             <td>{{ num(t.opened) }}</td><td>{{ num(t.liked) }}</td><td>{{ num(t.saved) }}</td><td>{{ num(t.searched) }}</td><td>{{ num(t.hours) }}</td><td>{{ t.flicked }}%</td></tr>{% endfor %}
         </tbody>
       </table>
     </details>
   </section>
 
-  {#- The month in five numbers, each against the month before. -#}
+  {% if not m %}
+    <p class="dash-empty"><b>No TikTok history for {{ rng.label }}.</b> Your export covers {{ tt.covers.label }}.
+      <a href="/sync#exports">Get a fresh export</a> to add everything since.</p>
+  {% else %}
+  {% if tt.month %}
   <section class="st-panel is-wide st-tiles" aria-label="{{ m.name }} in numbers">
-    <div class="st-tile"><p class="lab">Videos opened</p><p class="val">{{ num(m.opened) }}</p><p class="delta">{{ change(changes.opened, m.prev_name) }}</p></div>
-    <div class="st-tile"><p class="lab">Likes</p><p class="val">{{ num(m.liked) }}</p><p class="delta">{{ change(changes.liked, m.prev_name) }}</p></div>
-    <div class="st-tile"><p class="lab">Saved to Faves</p><p class="val">{{ num(m.saved) }}</p><p class="delta">{{ change(changes.saved, m.prev_name) }}</p></div>
-    <div class="st-tile"><p class="lab">Searches</p><p class="val">{{ num(m.searched) }}</p><p class="delta">{{ change(changes.searched, m.prev_name) }}</p></div>
+    <div class="st-tile"><p class="lab">Videos opened</p><p class="val">{{ num(m.opened) }}</p><p class="delta">{{ change(tt.changes.opened, m.prev_name) }}</p></div>
+    <div class="st-tile"><p class="lab">Likes</p><p class="val">{{ num(m.liked) }}</p><p class="delta">{{ change(tt.changes.liked, m.prev_name) }}</p></div>
+    <div class="st-tile"><p class="lab">Saved to Faves</p><p class="val">{{ num(m.saved) }}</p><p class="delta">{{ change(tt.changes.saved, m.prev_name) }}</p></div>
+    <div class="st-tile"><p class="lab">Searches</p><p class="val">{{ num(m.searched) }}</p><p class="delta">{{ change(tt.changes.searched, m.prev_name) }}</p></div>
     <div class="st-tile"><p class="lab">Hours <span class="rw-tag">estimate</span></p><p class="val">About {{ m.hours }}</p><p class="delta">from the gaps between videos</p></div>
   </section>
+  <div class="st-acts"><a class="rr-btn rr-btn--primary" href="/rewind/{{ rng.key }}">{{ icon('play') }}Play {{ m.name }} as a story</a></div>
+  {% endif %}
 
-  {#- How you watched. -#}
   {% set a = m.attention %}{% if a %}
   <section class="st-panel is-wide" aria-labelledby="st-how-t">
-    <div class="st-panel-head"><h2 id="st-how-t">How you watched</h2></div>
+    <div class="st-panel-head"><h3 id="st-how-t">How you watched</h3></div>
     <p class="st-note">How long you stayed on each video you opened: until the next one opened, up to 3 minutes.</p>
     {{ attention_bar(a) }}
     <div class="st-tiles at-tiles">
@@ -104,10 +250,10 @@
   </section>
   {% endif %}
 
-  {#- Day by day. -#}
+  {% if tt.month %}
   {%- set daynames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] %}
   <section class="st-panel is-wide" aria-labelledby="st-days-t">
-    <div class="st-panel-head"><h2 id="st-days-t">Day by day</h2></div>
+    <div class="st-panel-head"><h3 id="st-days-t">Day by day</h3></div>
     <p class="st-note">Videos opened each day of {{ m.name }}; weekends are shaded.{% if m.day_peak %} Busiest: {{ daynames[(m.weekday_one + m.days.index(m.day_peak)) % 7] }} {{ m.days.index(m.day_peak) + 1 }} {{ m.name }}, with {{ num(m.day_peak) }}.{% endif %}</p>
     <div class="st-cols is-days" role="img" aria-label="Videos opened each day of {{ m.name }}">
       {% for n in m.days %}{% set wd = (m.weekday_one + loop.index0) % 7 %}
@@ -118,24 +264,23 @@
       {% endfor %}
     </div>
   </section>
+  {% endif %}
 
-  {#- The clock. -#}
+  <div class="st-grid">
   <section class="st-panel tone-sky" aria-labelledby="st-clock-t">
-    <div class="st-panel-head"><h2 id="st-clock-t">Your TikTok clock</h2></div>
+    <div class="st-panel-head"><h3 id="st-clock-t">Your TikTok clock</h3></div>
     <p class="st-note">{% if m.busiest %}Busiest: {{ m.busiest.day }}s, {{ hr(m.busiest.hour) }}–{{ hr(m.busiest.hour + 1) }}. {% endif %}The more videos, the stronger the colour.</p>
     {{ clock(m) }}
   </section>
 
-  {#- Who. -#}
   <section class="st-panel tone-mint" aria-labelledby="st-who-t">
-    <div class="st-panel-head"><h2 id="st-who-t">Top creators</h2></div>
+    <div class="st-panel-head"><h3 id="st-who-t">Top creators</h3></div>
     {% if m.creators %}{{ ranks(m.creators, m.creators[0].count) }}{% else %}<p class="st-note">Not known yet.</p>{% endif %}
     <p class="st-note">From the videos you liked and saved.{% if m.waiting %} Still looking up {{ m.waiting }} of your likes on your Mac.{% endif %}</p>
   </section>
 
-  {#- What. -#}
   <section class="st-panel tone-peach" aria-labelledby="st-what-t">
-    <div class="st-panel-head"><h2 id="st-what-t">Topics</h2></div>
+    <div class="st-panel-head"><h3 id="st-what-t">Topics</h3></div>
     {% if m.themes %}{{ topic_bars(m.themes) }}
       <p class="st-note">Share of the {{ num(m.looked_at) }} videos you liked and saved.</p>
       {% if m.jump %}<p class="rw-jump">{{ icon('up') }}<span><b>Biggest jump: {{ m.jump.name }}</b>
@@ -143,20 +288,162 @@
     {% else %}<p class="st-note">No topics yet.</p>{% endif %}
   </section>
 
-  {#- Searches, and likes kept. -#}
   <section class="st-panel tone-butter" aria-labelledby="st-search-t">
-    <div class="st-panel-head"><h2 id="st-search-t">Searches <span>· {{ num(m.searched) }}</span></h2></div>
+    <div class="st-panel-head"><h3 id="st-search-t">Searches <span>· {{ num(m.searched) }}</span></h3></div>
     {% if m.searches %}
       <ul class="rw-searches">{% for s in m.searches %}<li><a class="rr-pill" href="https://www.tiktok.com/search?q={{ s | urlencode }}" target="_blank" rel="noopener noreferrer">{{ s }}</a></li>{% endfor %}</ul>
-    {% else %}<p class="st-note">No searches this month.</p>{% endif %}
+    {% else %}<p class="st-note">No searches in {{ rng.label }}.</p>{% endif %}
     {% if m.liked %}
       <p class="rw-est st-kept"><b>{% if m.kept %}1 in {{ (m.liked / m.kept) | round | int }} likes made it to Faves{% else %}None of your likes made it to Faves{% endif %}</b></p>
       <div class="rw-meter" role="meter" aria-label="Likes also saved to Faves" aria-valuemin="0" aria-valuemax="{{ m.liked }}" aria-valuenow="{{ m.kept }}"><span style="width: {{ (100 * m.kept / m.liked) | round(1) }}%"></span></div>
       <p class="st-note">You liked {{ num(m.liked) }} and kept {{ num(m.kept) }} in Faves.</p>
     {% endif %}
   </section>
+  </div>
+  {% if not tt.month %}<p class="dash-more"><a href="/rewind">{{ icon('play') }} Play your latest month as a story</a></p>{% endif %}
+  {% endif %}
+  </div>
+  {% endif %}
+</div></section>
+{% endif %}
+
+{# ======================= Instagram ======================= #}
+{% if showing_ig %}
+<section class="rr-band tone-peach dash-band" id="instagram" aria-labelledby="ig-t"><div class="inner band-pad">
+  <p class="rr-label">{% if ig.history %}From your Instagram download{% else %}Only your saved posts, so far{% endif %}</p>
+  <h2 class="rr-h-m" id="ig-t">Instagram</h2>
+
+  {% if ig.years %}
+  <div class="st-panel is-wide">
+    <div class="st-panel-head"><h3>Your Instagram saves</h3><span class="rr-muted">{{ num(ig.years | sum(attribute=1)) }} in all</span></div>
+    <div class="dash-cols">
+      {% for y, n in ig.years %}
+        <a class="dash-col" href="/stats?range={{ y }}&amp;source=instagram" title="{{ y }}: {{ n }} Instagram saves">
+          <span class="v">{{ n }}</span>
+          <span class="plot"><span class="stack" style="height: {{ (100 * n / ig.years_most) | round(1) }}%"><span class="app-instagram" style="flex-grow: 1"></span></span></span>
+          <span class="lab">'{{ y[2:] }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if ig.history %}
+  <div class="st-panel is-wide">
+    <div class="st-panel-head"><h3>Likes</h3><span class="rr-muted">{{ num(ig.likes) }} in {{ rng.label if rng.kind != 'all' else 'all' }}</span></div>
+    {% if ig.months %}
+    <div class="dash-cols{% if ig.months | length > 16 %} is-dense{% endif %}">
+      {% for k, n in ig.months %}
+        <span class="dash-col" title="{{ month_name(k) }} {{ k[:4] }}: {{ n }} likes">
+          <span class="v">{% if ig.months | length <= 16 %}{{ n }}{% endif %}</span>
+          <span class="plot"><span class="stack" style="height: {{ (100 * n / ig.months_most) | round(1) }}%"><span class="app-instagram" style="flex-grow: 1"></span></span></span>
+          <span class="lab">{% if ig.months | length <= 16 or loop.first or k[5:] == '01' %}{{ month_name(k)[:3] }}{% if loop.first or k[5:] == '01' %}<small>{{ k[:4] }}</small>{% endif %}{% endif %}</span>
+        </span>
+      {% endfor %}
+    </div>
+    {% else %}<p class="st-note">No Instagram likes in {{ rng.label }}.</p>{% endif %}
+  </div>
+  {% else %}
+  <div class="st-panel is-wide dash-ask">
+    <h3>What your Instagram download adds</h3>
+    <p class="st-note">Faves reads only your saved posts from Instagram so far. Request the full download and this fills in by itself once it reaches your Mac.</p>
+    <ul class="dash-adds"><li>Likes over time</li><li>Posts and videos you viewed</li><li>Your searches</li><li>Story polls and quizzes</li><li>Your own posts</li><li>Who you follow, against who you save</li></ul>
+    <ol class="kn-steps">
+      <li>In Instagram: <b>Accounts Center</b> → <b>Your information and permissions</b> → <b>Download your information</b>.</li>
+      <li>Choose <b>All available information</b>, format <b>JSON</b>, date range <b>All time</b>.</li>
+      <li>When it's ready, download it on your Mac. Faves reads it from Downloads by itself.</li>
+    </ol>
+  </div>
+  {% endif %}
+</div></section>
+{% endif %}
+
+{# ======================= What they know ======================= #}
+{% set k = knows.tiktok %}
+<section class="rr-band tone-mint dash-band" id="known" aria-labelledby="known-t"><div class="inner band-pad">
+  <p class="rr-label">From each app's own file about you</p>
+  <h2 class="rr-h-m" id="known-t">What they know</h2>
+
+  {% if not k %}
+    <p class="dash-empty"><b>What TikTok knows needs a TikTok export.</b> The law lets you ask TikTok for everything it keeps about you;
+      Faves reads it and tells you, in plain words, what's in there. It keeps only a summary: counts, dates and names of devices and
+      companies. Never your messages, comments or internet addresses. <a href="/sync#exports">How to get your export</a></p>
+  {% else %}
+  <div class="dash-two">
+    <section class="st-panel" aria-labelledby="kn-file-t">
+      <div class="st-panel-head"><h3 id="kn-file-t">TikTok's file</h3><span class="rr-muted">to {{ k.made_at | day }}</span></div>
+      <p class="dash-big">{{ num(k.entries) }}</p>
+      <p class="st-note">things TikTok wrote down about you, in {{ k.kinds }} kinds of record</p>
+      <ul class="kn-records">
+        {% for r in k.records | sort(attribute='count', reverse=True) %}
+          <li><b>{{ r.kind }}</b><span>{{ num(r.count) }}{% if r.since %} · since {{ r.since | month_year }}{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="st-panel" aria-labelledby="kn-labels-t">
+      <div class="st-panel-head"><h3 id="kn-labels-t">They think you like… you actually save…</h3></div>
+      <div class="kn-vs">
+        <div><p class="rr-label is-muted">{% if k.ad_interests %}TikTok's labels for advertisers{% else %}You told TikTok{% endif %}</p>
+          {% set theirs = k.ad_interests or k.declared_interests %}
+          {% if theirs %}<ul class="rw-searches kn-chips">{% for a in theirs[:12] %}<li><span class="rr-pill">{{ a }}</span></li>{% endfor %}</ul>
+          {% else %}<p class="st-note">Nothing listed in this export.</p>{% endif %}</div>
+        <div><p class="rr-label is-muted">Your own topics</p>
+          <ul class="rw-searches kn-chips">{% for t in k.topics %}<li><span class="rr-pill is-room tone-{{ look(t)[0] }}">{{ look(t)[2] }} {{ t }}</span></li>{% endfor %}</ul></div>
+      </div>
+      <p class="st-note">{% if k.ad_interests %}You didn't pick these: TikTok did, and advertisers choose who sees their ads by them.{% if k.declared_interests %} You told it you're into {{ k.declared_interests | join(', ') }}.{% endif %}{% else %}TikTok listed no ad labels this time, which can mean personalised ads are off; these are the interests you picked when you joined.{% endif %}</p>
+    </section>
+
+    {% set off = k.off_tiktok %}
+    <section class="st-panel" aria-labelledby="kn-off-t">
+      <div class="st-panel-head"><h3 id="kn-off-t">Who told TikTok about you</h3></div>
+      {% if off.count %}
+        <p class="dash-big">{{ num(off.count) }}</p>
+        <p class="st-note">times another app or website told TikTok what you did: {{ off.source_count }} {{ 'company' if off.source_count == 1 else 'companies' }}{% if off.first %}, {{ off.first | month_year }} to {{ off.last | month_year }}{% endif %}</p>
+        <ul class="rw-themes">
+          {% set most = off.sources[0][1] if off.sources else 1 %}
+          {% for name, n in off.sources[:8] %}<li><b>{{ name }}</b><i>{{ num(n) }}</i><span class="bar" style="width: {{ (100 * n / most) | round | int }}%"></span></li>{% endfor %}
+        </ul>
+        {% if off.events %}<ul class="kn-records kn-events">{% for words, n in off.events[:6] %}<li><b>You {{ words }}</b><span>{{ num(n) }}</span></li>{% endfor %}</ul>{% endif %}
+      {% else %}
+        <p class="st-note">Nobody, this time: no app or website shared your activity with TikTok in this export.</p>
+      {% endif %}
+    </section>
+
+    {% set lg = k.logins %}
+    <section class="st-panel" aria-labelledby="kn-where-t">
+      <div class="st-panel-head"><h3 id="kn-where-t">Where and on what</h3></div>
+      {% if lg.count %}
+        <p class="dash-big">{{ num(lg.count) }}</p>
+        <p class="st-note">logins on record{% if lg.first %}, {{ lg.first | month_year }} to {{ lg.last | month_year }}{% endif %}, from {{ lg.addresses }} different internet {{ 'address' if lg.addresses == 1 else 'addresses' }}</p>
+        {% if lg.devices %}<p class="rr-label is-muted">Devices</p><ul class="kn-records">{% for name, n in lg.devices[:5] %}<li><b>{{ name }}</b><span>{{ n }}</span></li>{% endfor %}</ul>{% endif %}
+        {% if lg.networks %}<p class="rr-label is-muted">Connections</p><ul class="kn-records">{% for name, n in lg.networks[:4] %}<li><b>{{ name }}</b><span>{{ n }}</span></li>{% endfor %}
+          {% for name, n in (lg.carriers or [])[:3] %}<li><b>{{ name }}</b><span>{{ n }}</span></li>{% endfor %}</ul>{% endif %}
+        <p class="st-note">An internet address can place you to a town or a street. Faves counts them and keeps none, and looks none up.</p>
+      {% else %}<p class="st-note">No logins in this export.</p>{% endif %}
+    </section>
+  </div>
+
+  <details class="st-panel is-wide dash-change">
+    <summary><b>What you handed over, and what you can change</b></summary>
+    {% if k.profile and k.profile.held %}<ul class="rw-searches kn-chips">{% for f in k.profile.held %}<li><span class="rr-pill">{% if k.profile[f] %}{{ f | capitalize }}: {{ k.profile[f] }}{% else %}{{ f | capitalize }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+    {% if k.messages and k.messages.messages %}<p class="st-note">And {{ num(k.messages.messages) }} messages in {{ k.messages.conversations }} {{ 'conversation' if k.messages.conversations == 1 else 'conversations' }}, which Faves counts and never reads.</p>{% endif %}
+    <ol class="kn-steps">
+      <li><b>Stop personalised ads.</b> Profile → ☰ → Settings and privacy → Ads → turn off <i>Personalised ads</i>.</li>
+      <li><b>Stop other apps reporting back.</b> On the same Ads page, turn off <i>Activity from ad partners</i> and clear it.</li>
+      <li><b>Clear what you watched.</b> Settings and privacy → Activity centre → Watch history → Clear.</li>
+      <li><b>Ask for it again, or delete it.</b> Settings and privacy → Account → Download your data (or Deactivate or delete account).</li>
+    </ol>
+    <p class="st-note">TikTok renames these now and then; the words above are close to what you'll see.</p>
+  </details>
+  {% endif %}
+
+  <section class="st-panel is-wide dash-ask" aria-labelledby="kn-ig-t">
+    <h3 id="kn-ig-t">Instagram's file</h3>
+    <p class="st-note">{% if knows.instagram %}Read from your Instagram download.{% else %}The advertisers using your activity, the companies that shared what you did off Meta, Instagram's topics for you and your logins: all here once your full Instagram download arrives.{% endif %}</p>
+  </section>
+  <p class="st-note dash-privacy">Faves keeps counts, dates and the names of devices and companies from these files. Never message text, comments, addresses or your followers' names.</p>
+</div></section>
 
 </div>
-</div>
-{% endif %}
 {% endblock %}

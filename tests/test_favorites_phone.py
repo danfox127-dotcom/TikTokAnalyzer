@@ -221,8 +221,10 @@ class TestGettingAround:
     def test_more_holds_everything_that_isnt_a_tab(self, client, library, path):
         page = client.get(path).text
         for href in ["/keep", "/shuffle?theme=Undefined&amp;order=newest", "/notes", "/topics/sort",
-                     "/year", "/wander", "/connections"]:
+                     "/rescue", "/wander", "/connections"]:
             assert f'<a href="{href}">' in page
+        # Your year and What TikTok knows are parts of Stats now, which has its own tab.
+        assert '<a href="/year">' not in page and '<a href="/known">' not in page
         assert 'data-mode="dark"' in page
 
     def test_the_random_feed_has_one_name(self, client, library):
@@ -246,19 +248,19 @@ class TestGettingAround:
         page = client.get("/sync").text
         assert 'data-here="True"' not in page and 'data-here="False"' not in page
 
-    @pytest.mark.parametrize("path", ["/keep", "/year", "/sync", "/more", "/notes", "/connections"])
+    @pytest.mark.parametrize("path", ["/keep", "/sync", "/more", "/notes", "/connections"])
     def test_more_lights_up_for_its_pages(self, client, library, path):
         tabs = re.search(r'<nav class="rr-tabbar".*?</nav>', client.get(path).text, re.S).group(0)
         assert '<a href="/more" data-sheet-open="more" class="is-on" aria-current="page">' in tabs
 
-    @pytest.mark.parametrize("path", ["/", "/browse", "/more"])
+    @pytest.mark.parametrize("path", ["/", "/browse", "/stats", "/more"])
     def test_the_tabs_own_pages_start_the_trail(self, client, library, path):
         page = client.get(path).text
         assert "<body class=\"rr\" data-root" in page and "data-back" not in page.split("</header>")[0]
 
     @pytest.mark.parametrize("path, parent", [
         ("/search?theme=Undefined", "/browse"), ("/search", "/browse"), ("/topics/sort", "/topics"), ("/notes", "/more"),
-        ("/keep", "/more"), ("/year", "/more"), ("/sync", "/connections"), ("/connections", "/more"),
+        ("/keep", "/more"), ("/sync", "/connections"), ("/connections", "/more"),
         ("/topics", "/browse")])
     def test_pages_below_the_tabs_have_a_way_back(self, client, library, path, parent):
         page = client.get(path).text

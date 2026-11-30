@@ -62,7 +62,7 @@
     <li><a class="rr-pill is-hook" href="/wander">{{ icon('compass') }}Rabbit hole</a></li>
     {% if season %}<li><a class="rr-pill is-room tone-{{ season.tone }}" href="{{ season.href }}">{{ icon(season.icon) }}This {{ season.name | lower }} <span class="n">{{ season.count }}</span></a></li>{% endif %}
     {% if rewind %}<li><a class="rr-pill is-hook" href="/rewind/{{ rewind }}">{{ icon('play') }}{{ month_name(rewind) }} Rewind</a></li>{% endif %}
-    <li><a class="rr-pill is-hook" href="/year">{{ icon('spark') }}Your {{ year_now }}</a></li>
+    <li><a class="rr-pill is-hook" href="/stats?range={{ year_now }}">{{ icon('chart') }}Your {{ year_now }}</a></li>
   </ul>
 </section>
 

@@ -245,9 +245,8 @@ chosen, so every old link and bookmark to them still works.
 - **Rabbit hole** (`/wander`, and *Rabbit hole: something related* on every save). Follows one of the
   save's threads — its topic, creator, date, season or a hashtag — to somewhere
   you have not just been, and says which thread it took. It never dead-ends.
-- **Your year** (`/year`, `/year/2025`). A Wrapped-style page: top topics and
-  creators, busiest month, longest saving streak, favourite day, first and latest
-  saves, and how the year compares with the last.
+- **Your year in numbers** (*Your 2026 in numbers* here and on When). Stats
+  for that year: see *Stats* below. `/year` and `/year/2025` go there.
 
 Every item page ends with **Connected by**: its topics, its creator, the same date
 in other years, its season, and hashtags it shares — each a way on to more saves.
@@ -268,7 +267,7 @@ button, no address bar. So it carries its own.
 
 - **Tabs:** Today · Browse · **Shuffle** · Stats · **More**. More is a sheet
   holding everything else — Keep a link, Set up this phone, Give saves a topic,
-  Notes, Sort things out, Your year, Rabbit hole, Connections, and Day/Night.
+  Notes, Sort things out, Rescue, Rabbit hole, Connections, and Day/Night.
   (`/more` is the same list as a page.)
 - **Connections** (`/connections`). Everything that feeds the library, one row
   each with a status in words: this phone (when it last saved something), your
@@ -608,7 +607,7 @@ folded into that video if it was already in the library.
 
 ## Rewind: a month on TikTok
 
-`/rewind` (in Browse, and on Today once there is a month to show) tells a month
+`/rewind` (in Stats, and on Today once there is a month to show) tells a month
 of your TikTok as five story cards, swiped sideways: how much, when, who, what,
 and the month in one card. It is built from your own data export, which holds
 far more than your favourites:
@@ -632,19 +631,57 @@ far more than your favourites:
   what you saved that month (30 seconds if none has a length). The export
   doesn't say how long you watched.
 
-**Your TikTok stats** (`/stats`, in Browse, and *See it all* on any Rewind)
-is the same month as a page to scroll instead of cards to swipe: every month
-as columns on top (videos, likes, saves or searches; tap one to go to it, and
-*Every month's numbers* opens them as a table), then the month in five
-numbers against the month before, day by day, the clock, the top ten
-creators, every topic and up to twenty searches. *Play as a story* goes back
-to the cards. Both draw the same charts (`templates/_rewind.html`).
+*See it all on one page* on any Rewind opens that month in Stats, and *Play
+as a story* there comes back. Both draw the same charts (`templates/_rewind.html`).
+
+## Stats
+
+`/stats` (a tab of its own) is one page to dig into rather than a story to
+swipe: what you save, how you watch, and what the apps keep about you. Two
+controls drive everything below them, and both are plain links, so Back undoes
+a pick and any view can be bookmarked:
+
+- **When:** *All time*, a year, or one of that year's months
+  (`?range=2025`, `?range=2025-11`). A year with no saves and no history still
+  opens, and says so.
+- **Which app:** *Everything*, *TikTok* or *Instagram* (`?source=tiktok`).
+
+Then, top to bottom (`dashboard.py`, `templates/stats.html`):
+
+- **What's in here.** Each source as a line on one timeline from your first
+  save to today: your saves, your Instagram saves, TikTok's history and
+  Instagram's, with the chosen range boxed. An empty chart is never a mystery:
+  a range before your TikTok export says what the export does cover, and a
+  history more than three months old offers a fresh one.
+- **The headline numbers:** saves (against the same stretch before, up to the
+  same day if this one isn't over), creators and the top topic; then videos
+  watched, hours (an estimate, labelled) and likes from TikTok.
+- **Worth knowing.** Up to four things worked out from the numbers, each only
+  with enough behind it: the app that took over from one year to the next,
+  the busiest stretch, up or down on the one before, a topic race or a clear
+  lead, when you watch.
+- **What you save.** Every year, month or day as a column stacked by app (tap
+  one to narrow the page to it), the top topics and creators, and a few facts:
+  busiest day, days you saved, the longest run, favourite weekday. Each opens
+  the saves behind it in Browse.
+- **TikTok.** Every month as columns (videos, likes, saves, searches or hours;
+  *Every month's numbers* opens them as a table), then the range in full: how
+  you watched, the clock, top creators, topics and searches. A month adds its
+  five numbers against the month before and day by day, and *Play as a story*.
+- **Instagram.** Your Instagram saves by year, and likes month by month once
+  Instagram's download has been read. Until then it says what the download
+  adds and how to ask for it.
+- **What they know.** What TikTok's file says about you (below), with a place
+  for Instagram's beside it.
+
+`/stats/2025-11` opens Stats on that month and app; `/year` on this year;
+`/known` on *What they know*.
 
 ## What TikTok knows
 
-`/known` (in Browse and More, and at the end of Rewind) borrows this repo's
-original purpose: what the platform keeps about you, in plain words, from your
-own export. Five story cards, swiped like Rewind's:
+The last part of Stats (`/stats#known`; `/known` still goes there) borrows this
+repo's original purpose: what the platform keeps about you, in plain words,
+from your own export:
 
 - **Your file.** How many things it wrote down, in how many kinds of record,
   and how far back each goes.
@@ -912,6 +949,7 @@ library.
 | `museum.py` | The digest, the rotating shelves and the hooks (On this day, topics, threads) |
 | `rewind.py` | Rewind: a month on TikTok from your export, and the Mac's look-ups of your likes |
 | `known.py` | What TikTok knows: the latest export's summary, in plain words |
+| `dashboard.py` | Stats: saves, TikTok and Instagram for any range and app, what each source covers, and the findings |
 | `explore.py` | Search and filters, including On this day |
 | `looks.py` | Each theme's band colour, icon and emoji |
 | `templates/`, `static/` | The pages, in the *Faves* design system (version 2, "Sweet Spot"): lavender, candy-colour section bands, round type, subtle scroll motion.: `style.css` holds its tokens and components, `museum.js` the little behaviour a plain page cannot do (carousel dots, the phone filter sheet, suggestions, the colour mode, Back's trail, sheets, saving in place, Shuffle's feed). Every page works without it |

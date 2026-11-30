@@ -43,7 +43,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import (backfill, blurb, cloud, db, explore, google_sync, lengths, looks, museum,
                tagging, thumbnails, transcript, watch)
-from . import avatars, inbox, known, labels, platforms, profiles, rescue, rewind, shortcuts
+from . import avatars, dashboard, inbox, known, labels, platforms, profiles, rescue, rewind, shortcuts
 from . import themes as theme_vocabulary
 from .resolve import URL_RE, Resolved, browsable_url, canonical_form, detect_platform, extract_url, platform_label, resolve
 
@@ -1554,24 +1554,17 @@ def wander(item_id: int, trail: str = Query("", max_length=200),
     return RedirectResponse(f"/item/{nxt['id']}?{query}", status_code=303)
 
 
-@app.get("/year", response_class=HTMLResponse)
-def year_now(request: Request, conn: sqlite3.Connection = Depends(get_db)):
-    return year_page(request, datetime.now(timezone.utc).strftime("%Y"), conn)
+@app.get("/year", include_in_schema=False)
+def year_now():
+    """Your year of saves is a range of the Stats page now."""
+    return RedirectResponse("/stats?range=" + datetime.now(timezone.utc).strftime("%Y"), status_code=301)
 
 
-@app.get("/year/{year}", response_class=HTMLResponse)
-def year_page(request: Request, year: str, conn: sqlite3.Connection = Depends(get_db)):
-    """A year of saves in a few playful numbers."""
+@app.get("/year/{year}", include_in_schema=False)
+def year_page(year: str):
     if not (year.isdigit() and len(year) == 4):
         raise HTTPException(status_code=404, detail="no such year")
-    review = museum.year_review(conn, year)
-    if review is None:
-        if year == datetime.now(timezone.utc).strftime("%Y"):
-            return templates.TemplateResponse(request, "year.html", {
-                "review": None, "year": year, "q": "", "total": db.count(conn)})
-        raise HTTPException(status_code=404, detail="nothing saved that year")
-    return templates.TemplateResponse(request, "year.html", {
-        "review": review, "year": year, "q": "", "total": db.count(conn)})
+    return RedirectResponse(f"/stats?range={year}", status_code=301)
 
 
 def _rewind_zone(request: Request, conn: sqlite3.Connection):
@@ -1634,40 +1627,42 @@ def rewind_month(request: Request, key: str, conn: sqlite3.Connection = Depends(
 
 
 @app.get("/stats", response_class=HTMLResponse)
-def stats_latest(request: Request, conn: sqlite3.Connection = Depends(get_db)):
-    """The latest month's stats, or how to get them."""
-    return _latest_month(request, conn, "/stats", "stats.html")
-
-
-@app.get("/stats/{key}", response_class=HTMLResponse)
-def stats_month(request: Request, key: str, conn: sqlite3.Connection = Depends(get_db)):
-    """One month on TikTok, all on one page to scroll: every month at a
-    glance on top, then this one in full."""
-    got = _a_month(request, conn, key, "/stats", creators=10, topics=None, searches=20)
-    if isinstance(got, Response):
-        return got
-    m, found, tz = got
-    trend = rewind.trend(conn, tz)
-    by_key = {t["key"]: t for t in trend}
-    here, before = by_key.get(key, {}), by_key.get(m["prev"])
-
-    def change(measure):
-        if not before or not before[measure]:
-            return None
-        return round(100 * (here.get(measure, 0) - before[measure]) / before[measure])
-
+def stats_page(request: Request, span: str = Query("", alias="range", max_length=40),
+               source: str = Query("all", max_length=40), conn: sqlite3.Connection = Depends(get_db)):
+    """Stats: what you save, how you watch and what the apps keep about you,
+    for all time, a year or a month, from every app or one."""
+    tz = _rewind_zone(request, conn)
+    now = datetime.now(timezone.utc)
+    rng = dashboard.parse_range(span, now)
+    source = source if source in dashboard.SOURCES else "all"
+    lib = dashboard.saves(conn, rng, source, now)
+    tt = dashboard.tiktok(conn, rng, tz, now) if source != "instagram" else {}
+    years = museum.year_counts(conn)
     return templates.TemplateResponse(request, "stats.html", {
-        "m": m, "months": found, "zone_known": tz is not None, "trend": trend,
-        "most": {k: max([t[k] for t in trend] + [1]) for k in ("opened", "liked", "saved", "searched", "hours")},
-        "changes": {k: change(k) for k in ("opened", "liked", "saved", "searched")},
-        "before": before, "q": "", "total": db.count(conn)})
+        "rng": rng, "source": source, "source_label": dashboard.SOURCES[source],
+        "options": dashboard.range_options(conn, rng, source, tz, now),
+        "cover": dashboard.coverage(conn, rng, now),
+        "lib": lib, "tt": tt, "ig": dashboard.instagram(conn, rng, tz) if source != "tiktok" else {},
+        "findings": dashboard.findings(rng, source, lib, tt, years),
+        "knows": dashboard.knows(conn), "zone_known": tz is not None, "tz_key": getattr(tz, "key", "UTC"),
+        "source_q": "" if source == "all" else "&source=" + source,
+        "q": "", "total": db.count(conn),
+    })
 
 
-@app.get("/known", response_class=HTMLResponse)
-def known_page(request: Request, conn: sqlite3.Connection = Depends(get_db)):
-    """What TikTok knows: your latest export's summary, as story cards."""
-    return templates.TemplateResponse(request, "known.html", {
-        "k": known.page(conn), "q": "", "total": db.count(conn)})
+@app.get("/stats/{key}", include_in_schema=False)
+def stats_month(request: Request, key: str):
+    """A month of TikTok, now a range of the Stats page."""
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", key):
+        raise HTTPException(status_code=404)
+    params = {"range": key, "source": "tiktok", **({"tz": request.query_params["tz"]} if "tz" in request.query_params else {})}
+    return RedirectResponse("/stats?" + urlencode(params), status_code=301)
+
+
+@app.get("/known", include_in_schema=False)
+def known_page():
+    """What TikTok knows lives on the Stats page now."""
+    return RedirectResponse("/stats?source=tiktok#known", status_code=301)
 
 
 @app.get("/suggest.json")

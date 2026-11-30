@@ -133,8 +133,7 @@
   </ul>
   <ul class="rr-pills browse-months-more">
     <li><a class="rr-pill is-hook" href="/rewind">{{ icon('play') }}Rewind: a month on TikTok</a></li>
-    <li><a class="rr-pill is-hook" href="/stats">{{ icon('chart') }}Every month's TikTok stats</a></li>
-    <li><a class="rr-pill is-hook" href="/year">{{ icon('spark') }}Your {{ year_now }}</a></li>
+    <li><a class="rr-pill is-hook" href="/stats?range={{ year_now }}">{{ icon('chart') }}Your {{ year_now }} in numbers</a></li>
   </ul>
 </section>
 {% endif %}
