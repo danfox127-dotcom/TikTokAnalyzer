@@ -44,7 +44,7 @@ from starlette.concurrency import run_in_threadpool
 from . import (backfill, blurb, cloud, db, explore, google_sync, lengths, looks, museum,
                tagging, thumbnails, transcript, watch)
 from . import avatars, backup, counts, dashboard, inbox, known, labels, platforms, profiles, rescue, rewind
-from . import sessions, shortcuts
+from . import follows, sessions, shortcuts
 from . import themes as theme_vocabulary
 from .resolve import URL_RE, Resolved, browsable_url, canonical_form, detect_platform, extract_url, platform_label, resolve
 
@@ -1831,10 +1831,24 @@ def creator(request: Request, key: str, conn: sqlite3.Connection = Depends(get_d
         "SELECT * FROM items WHERE coalesce(creator_handle, creator_name) = ?"
         " ORDER BY saved_at DESC", (key,)
     ).fetchall())
+    sub = f"{len(items)} {'save' if len(items) == 1 else 'saves'}"
+    if any(i["platform"] == "instagram" for i in items):
+        followed = follows.since(conn, key)
+        if followed:
+            sub += f" · you've followed them on Instagram since {known.when(followed)}"
+        elif followed == "":
+            sub += " · you follow them on Instagram"
     return templates.TemplateResponse(request, "list.html", {
         "heading": items[0]["creator_name"] or key if items else key,
-        "subheading": f"{len(items)} {'save' if len(items) == 1 else 'saves'}",
-        "items": items, "q": "", "total": db.count(conn),
+        "subheading": sub, "items": items, "q": "", "total": db.count(conn),
+    })
+
+
+@app.get("/follows", response_class=HTMLResponse)
+def follows_page(request: Request, conn: sqlite3.Connection = Depends(get_db)):
+    """Who you follow on Instagram, set beside what you save and like."""
+    return templates.TemplateResponse(request, "follows.html", {
+        "f": follows.summary(conn, limit=400), "q": "", "total": db.count(conn), "nav": "stats",
     })
 
 

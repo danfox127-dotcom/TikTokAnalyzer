@@ -453,11 +453,94 @@
   </details>
   {% endif %}
 
+  {% set g = knows.instagram %}
+  {% if not g %}
   <section class="st-panel is-wide dash-ask" aria-labelledby="kn-ig-t">
     <h3 id="kn-ig-t">Instagram's file</h3>
-    <p class="st-note">{% if knows.instagram %}Read from your Instagram download.{% else %}The advertisers using your activity, the companies that shared what you did off Meta, Instagram's topics for you and your logins: all here once your full Instagram download arrives.{% endif %}</p>
+    <p class="st-note">The advertisers who have you on a list, the labels Meta uses to reach you, the ads of your last week and your logins: all here once your full Instagram download arrives.</p>
   </section>
-  <p class="st-note dash-privacy">Faves keeps counts, dates and the names of devices and companies from these files. Never message text, comments, addresses or your followers' names.</p>
+  {% else %}
+  <h3 class="rr-h-m kn-app-t" id="kn-ig-t">Instagram</h3>
+  <div class="dash-two">
+    <section class="st-panel" aria-labelledby="kn-ig-file-t">
+      <div class="st-panel-head"><h3 id="kn-ig-file-t">Instagram's file</h3><span class="rr-muted">to {{ g.made_at | day }}</span></div>
+      <p class="dash-big">{{ num(g.entries) }}</p>
+      <p class="st-note">things Instagram wrote down about you, in {{ g.kinds }} kinds of record</p>
+      <ul class="kn-records">
+        {% for r in g.records | sort(attribute='count', reverse=True) %}
+          <li><b>{{ r.kind }}</b><span>{{ num(r.count) }}{% if r.since %} · since {{ r.since | month_year }}{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    {% set adv = g.advertisers %}
+    <section class="st-panel" aria-labelledby="kn-ig-adv-t">
+      <div class="st-panel-head"><h3 id="kn-ig-adv-t">Advertisers with you on a list</h3></div>
+      <p class="dash-big">{{ num(adv.lists + adv.activity - adv.both) }}</p>
+      <p class="st-note">companies that told Meta who you are, so their ads could find you</p>
+      <ul class="kn-records">
+        <li><b>Uploaded a customer list with you on it</b><span>{{ num(adv.lists) }}</span></li>
+        <li><b>Matched you through their own website, app or store</b><span>{{ num(adv.activity) }}</span></li>
+        {% if adv.stores %}<li><b>Their shop on Instagram, where you looked</b><span>{{ num(adv.stores) }}</span></li>{% endif %}
+      </ul>
+      {% set some = (adv.names.both or adv.names.activity or adv.names.lists)[:10] %}
+      {% if some %}<p class="rr-label is-muted">{% if adv.names.both %}Among the {{ num(adv.both) }} that did both{% else %}Among them{% endif %}</p><ul class="rw-searches kn-chips">{% for n in some %}<li><span class="rr-pill">{{ n }}</span></li>{% endfor %}</ul>{% endif %}
+      <p class="st-note">A customer list is usually email addresses or phone numbers a company already had, matched to your account.{% if g.third_party_off %} You've told Meta not to use other companies' data on you for ads; the lists are still there.{% endif %}</p>
+    </section>
+
+    <section class="st-panel" aria-labelledby="kn-ig-labels-t">
+      <div class="st-panel-head"><h3 id="kn-ig-labels-t">They think you like… you actually save…</h3></div>
+      <div class="kn-vs">
+        <div><p class="rr-label is-muted">Meta's labels for you</p>
+          {% set theirs = g.labels %}
+          {% if theirs %}<ul class="rw-searches kn-chips">{% for a in theirs[:14] %}<li><span class="rr-pill">{{ a }}</span></li>{% endfor %}</ul>
+          {% else %}<p class="st-note">Nothing listed in this download.</p>{% endif %}</div>
+        <div><p class="rr-label is-muted">Your own topics</p>
+          <ul class="rw-searches kn-chips">{% for t in g.topics %}<li><span class="rr-pill is-room tone-{{ look(t)[0] }}">{{ look(t)[2] }} {{ t }}</span></li>{% endfor %}</ul></div>
+      </div>
+      {% if g.based_in %}<p class="st-note">It thinks you're based in <b>{{ g.based_in }}</b>.</p>{% endif %}
+      {% if g.locations %}<p class="st-note">Places it thinks you care about: {{ g.locations[:8] | join(' · ') }}.</p>{% endif %}
+      {% if g.see_less %}<p class="st-note">You've asked to see less of {{ g.see_less }} {{ 'topic' if g.see_less == 1 else 'topics' }}.</p>{% endif %}
+    </section>
+
+    {% set ads = g.ads %}
+    <section class="st-panel" aria-labelledby="kn-ig-ads-t">
+      <div class="st-panel-head"><h3 id="kn-ig-ads-t">Your last week of ads</h3>{% if ads.first %}<span class="rr-muted">{{ ads.first | day }} to {{ ads.last | day }}</span>{% endif %}</div>
+      {% if ads.count %}
+        <p class="dash-big">{{ num(ads.count) }}</p>
+        <p class="st-note">ads you were shown, from {{ ads.advertisers }} {{ 'advertiser' if ads.advertisers == 1 else 'advertisers' }}. Instagram keeps only about a week of these.</p>
+        <ul class="rw-themes">
+          {% set most = ads.top[0][1] if ads.top else 1 %}
+          {% for name, n in ads.top[:8] %}<li><b>{{ name }}</b><i>{{ n }}</i><span class="bar" style="width: {{ (100 * n / most) | round | int }}%"></span></li>{% endfor %}
+        </ul>
+      {% else %}<p class="st-note">No ads in this download.</p>{% endif %}
+      {% set lg = g.logins %}
+      {% if lg.count %}<p class="st-note">And {{ lg.count }} logins{% if lg.first %} from {{ lg.first | month_year }} to {{ lg.last | month_year }}{% endif %}, from {{ lg.addresses }} internet {{ 'address' if lg.addresses == 1 else 'addresses' }}{% if lg.devices %}, on {% for name, n in lg.devices %}{{ name }} ({{ n }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.</p>{% endif %}
+    </section>
+  </div>
+
+  {% set fo = knows.follows %}
+  {% if fo %}
+  <a class="st-panel is-wide kn-follows" href="/follows">
+    <div class="st-panel-head"><h3>Who you follow</h3><span class="rr-muted">See the lists →</span></div>
+    <p class="st-note">You follow <b>{{ fo.count }}</b> accounts. You've saved from <b>{{ fo.saved_from }}</b> of them; <b>{{ fo.quiet_count }}</b> you've never liked or saved anything from.
+      And <b>{{ fo.not_followed_count }}</b> you save from don't get a follow.</p>
+  </a>
+  {% endif %}
+
+  <details class="st-panel is-wide dash-change">
+    <summary><b>What you can change on Instagram</b></summary>
+    {% if g.messages and g.messages.messages %}<p class="st-note">The download also holds {{ num(g.messages.messages) }} messages in {{ g.messages.conversations }} {{ 'conversation' if g.messages.conversations == 1 else 'conversations' }}, which Faves counts and never reads.</p>{% endif %}
+    <ol class="kn-steps">
+      <li><b>See and hide the advertisers.</b> Accounts Centre → Ad preferences → Manage info → <i>Audience-based advertising</i>: each advertiser who uploaded a list, and a way to stop seeing their ads.</li>
+      <li><b>Stop other sites reporting back.</b> Accounts Centre → Your information and permissions → <i>Your activity off Meta technologies</i> → Disconnect future activity.</li>
+      <li><b>Stop partners' data being used.</b> Ad preferences → Manage info → <i>Activity information from ad partners</i> → No.</li>
+      <li><b>Ask for it again, or delete it.</b> Accounts Centre → Your information and permissions → Download your information.</li>
+    </ol>
+    <p class="st-note">Meta renames these now and then; the words above are close to what you'll see.</p>
+  </details>
+  {% endif %}
+  <p class="st-note dash-privacy">Faves keeps counts, dates and the names of devices and companies from these files, and the accounts you follow. Never message text, comments, addresses or your followers' names.</p>
 </div></section>
 
 </div>

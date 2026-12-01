@@ -80,6 +80,13 @@ def page(conn: sqlite3.Connection, platform: str = "tiktok") -> Optional[dict]:
     d = latest(conn, platform)
     if not d:
         return None
+    if platform == "instagram":
+        # Which devices you use to reach Facebook is targeting too, but says
+        # nothing about you; the interests and the rest do.
+        labels = d.get("interests", []) + [c for c in d.get("categories", [])
+                                           if not c.lower().startswith("facebook access")]
+        return {**d, "entries": sum(r["count"] for r in d.get("records", [])),
+                "kinds": len(d.get("records", [])), "topics": your_topics(conn), "labels": labels}
     if platform != "tiktok":
         return d
     off = d["off_tiktok"]

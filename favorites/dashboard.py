@@ -26,7 +26,7 @@ from typing import Optional
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
-from . import avatars, known, rewind
+from . import avatars, follows, known, rewind
 from .museum import CREATOR_KEY, MONTH_NAMES
 from .resolve import platform_label
 
@@ -462,7 +462,8 @@ def findings(rng: Range, source: str, lib: dict, tt: dict, years: Optional[dict]
 
 def knows(conn: sqlite3.Connection) -> dict:
     """What each app's own file says about you."""
-    return {"tiktok": known.page(conn), "instagram": known.page(conn, "instagram")}
+    return {"tiktok": known.page(conn), "instagram": known.page(conn, "instagram"),
+            "follows": follows.summary(conn, limit=0)}
 
 
 def range_options(conn: sqlite3.Connection, rng: Range, source: str, tz, now: Optional[datetime] = None) -> dict:

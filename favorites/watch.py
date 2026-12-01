@@ -39,7 +39,7 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable, Optional
 
 from . import db
-from .importers import instagram_export, tiktok_export, youtube_takeout
+from .importers import instagram_dossier, instagram_export, tiktok_export, youtube_takeout
 
 logger = logging.getLogger(__name__)
 
@@ -105,8 +105,9 @@ def detect(path: Path) -> Optional[str]:
 #: still in the folder are then read once more, for what it now keeps.
 #: (2: TikTok's watch history, likes and searches, for Rewind.
 #: 3: the summary of what TikTok keeps, for What TikTok knows.
-#: 4: the videos you shared, for Rescue. Instagram 2: your likes, for Stats.)
-READS = {"tiktok": 4, "instagram": 2}
+#: 4: the videos you shared, for Rescue. Instagram 2: your likes, for Stats.
+#: Instagram 3: the summary of what Instagram keeps, and who you follow.)
+READS = {"tiktok": 4, "instagram": 3}
 
 
 def import_key(fp: str, kind: str) -> str:
@@ -150,8 +151,9 @@ def import_one(conn: sqlite3.Connection, path: Path, kind: str) -> dict:
             conn, collections, {p["url"]: p["saved_at"] for p in posts})
         liked = instagram_export.import_likes(
             conn, instagram_export.read_likes(path), instagram_export.read_comment_likes(path))
+        known = instagram_dossier.read_everything(conn, path)
         return {"added": r["imported"], "already": r["already_present"], "in_export": len(posts),
-                "likes": liked["likes"]}
+                "likes": liked["likes"], "follows": known["follows"]}
     if kind == "takeout":
         chosen = youtube_takeout._selected(youtube_takeout.read_takeout(path), include_likes=False)
         r = youtube_takeout.import_playlists(conn, chosen)

@@ -221,6 +221,16 @@ CREATE TABLE IF NOT EXISTS page_counts (
     PRIMARY KEY (day, page)
 );
 
+-- Who you follow on a platform, from its download (importers/
+-- instagram_dossier.py): each account and when you followed it, to set
+-- beside what you save and like. Replaced by each newer download.
+CREATE TABLE IF NOT EXISTS follows (
+    platform    TEXT NOT NULL,
+    handle      TEXT NOT NULL,
+    followed_at TEXT,
+    PRIMARY KEY (platform, handle)
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
     item_id UNINDEXED,
     title,

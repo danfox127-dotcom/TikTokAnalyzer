@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% set back = '/stats#instagram' %}{% set back_label = 'Stats' %}
+{% block title %}Who you follow · Faves{% endblock %}
+{% block main_class %}is-bands{% endblock %}
+{% block content %}
+
+<section class="rr-hero">
+  <p class="rr-label">📸 Instagram</p>
+  <h1 class="rr-h-xl">Who you follow</h1>
+  {% if f %}
+  <p class="lede">You follow <b>{{ f.count }}</b> accounts{% if f.first %}, the first since {{ f.first | month_year }}{% endif %}.
+    You've saved from <b>{{ f.saved_from }}</b> of them and liked posts by <b>{{ f.liked }}</b>.
+    From your Instagram download; a newer download replaces the list.</p>
+  {% else %}
+  <p class="lede">This needs your Instagram download. Once it lands in Downloads on your Mac, Faves reads who you follow from it.
+    <a href="/sync#exports">How to get it</a></p>
+  {% endif %}
+</section>
+
+{% if f %}
+<section class="rr-band tone-peach" aria-labelledby="fl-missing"><div class="inner band-pad">
+  <h2 class="rr-h-m" id="fl-missing">You save them, but don't follow them</h2>
+  <p class="hint">{{ f.not_followed_count }} {{ 'account' if f.not_followed_count == 1 else 'accounts' }}, most saved first.</p>
+  {% if f.not_followed %}
+  <ul class="follow-rows">
+    {% for r in f.not_followed %}
+    <li><a href="/creator/{{ r.handle | urlencode }}"><b>{{ r.name or '@' ~ r.handle }}</b>{% if r.name %} <span class="rr-muted">@{{ r.handle }}</span>{% endif %}</a>
+      <span>{{ r.saves }} {{ 'save' if r.saves == 1 else 'saves' }}</span>
+      <a class="ig" href="https://www.instagram.com/{{ r.handle | urlencode }}/" target="_blank" rel="noopener" aria-label="@{{ r.handle }} on Instagram">Open ↗</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div></section>
+
+<section class="rr-band tone-lilac" aria-labelledby="fl-quiet"><div class="inner band-pad">
+  <h2 class="rr-h-m" id="fl-quiet">You follow them, but never like or save anything</h2>
+  <p class="hint">{{ f.quiet_count }} {{ 'account' if f.quiet_count == 1 else 'accounts' }}, longest-followed first. Some may be friends whose posts you just look at; the rest may be worth letting go.
+    Likes count only from your download, so a like Faves hasn't looked up yet won't show here.</p>
+  {% if f.quiet %}
+  <ul class="follow-rows">
+    {% for r in f.quiet %}
+    <li><b>@{{ r.handle }}</b><span>{% if r.since %}since {{ r.since | month_year }}{% endif %}</span>
+      <a class="ig" href="https://www.instagram.com/{{ r.handle | urlencode }}/" target="_blank" rel="noopener" aria-label="@{{ r.handle }} on Instagram">Open ↗</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div></section>
+{% endif %}
+
+<style>
+  .follow-rows { list-style: none; padding: 0; margin: .75rem 0 0; }
+  .follow-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; gap: .75rem;
+    padding: .55rem 0; border-bottom: 1px solid rgba(0,0,0,.08); }
+  .follow-rows li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .follow-rows li > span { color: var(--ink-soft, #6b6680); white-space: nowrap; font-size: .9em; }
+  .follow-rows .ig { white-space: nowrap; font-size: .9em; }
+</style>
+{% endblock %}

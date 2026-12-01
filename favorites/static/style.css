@@ -2086,3 +2086,8 @@ a.dash-col:hover .stack { filter: brightness(1.12); }
 .dash-adds { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .dash-adds li { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--band-peach); font: 800 13px/17px var(--font-sans); }
 .dash-ask .kn-steps { margin-top: 12px; }
+
+/* What Instagram knows: its own heading under TikTok's, and the follows link. */
+.kn-app-t { margin: 28px 0 12px; }
+a.kn-follows { display: block; margin-top: 14px; color: inherit; text-decoration: none; }
+a.kn-follows:hover h3 { text-decoration: underline; }
