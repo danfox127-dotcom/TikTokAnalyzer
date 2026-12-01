@@ -225,7 +225,7 @@ def test_a_request_through_vercel_is_gated_even_without_vercels_setting(monkeypa
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.delenv("FAVES_CLOUD", raising=False)
     monkeypatch.setenv("FAVORITES_TOKEN", "sesame")
-    with TestClient(web.app) as client:
+    with TestClient(web.app, client=("127.0.0.1", 50000)) as client:
         assert client.get("/", headers=HTML, follow_redirects=False).status_code == 200  # the Mac, as ever
         vercel = {**HTML, "x-vercel-id": "pdx1::abc"}
         r = client.get("/", headers=vercel, follow_redirects=False)

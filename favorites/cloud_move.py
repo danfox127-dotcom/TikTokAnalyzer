@@ -9,7 +9,7 @@ things in, the rooms you chose for a save or a creator, and the pictures --
 as phone-sized copies, so a few thousand fit easily in the free database.
 
 The library file on this Mac is opened read-only, so nothing on the Mac can be
-changed by this: it stays as it was, a complete backup. And the move can be run
+changed by this: it stays as it was on the day of the move. And the move can be run
 again at any time. Saves are matched by their link, never by number, so a
 second run duplicates nothing; it only fills in what the cloud is missing. What
 the cloud already has wins -- a note written on the phone after the move is
@@ -420,7 +420,8 @@ def main(argv: Optional[list[str]] = None) -> int:
               " if that doesn't settle it, keep this window open and ask for help.")
     else:
         print("\nEverything on this Mac is in the cloud.")
-    print("Nothing on this Mac was changed: its library file is still a complete backup.")
+    print("Nothing on this Mac was changed. For copies of what you save from now on, see\n"
+          "favorites.backup: Faves on this Mac makes one every week.")
     return 1 if short else 0
 
 

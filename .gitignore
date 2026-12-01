@@ -69,3 +69,15 @@ favorites/favorites.db
 *.sqlite3
 *.db-wal
 *.db-shm
+
+# Local Vercel link and the settings it pulls down: credentials, never commit.
+.vercel/
+.env.local
+.env.*.local
+
+# Any other library file beside the default (an old copy, a backup).
+favorites/*.db
+favorites/*.db.part
+
+# Advisory-council working files: drafts about private data.
+council/

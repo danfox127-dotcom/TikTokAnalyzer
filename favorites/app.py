@@ -43,7 +43,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import (backfill, blurb, cloud, db, explore, google_sync, lengths, looks, museum,
                tagging, thumbnails, transcript, watch)
-from . import avatars, dashboard, inbox, known, labels, platforms, profiles, rescue, rewind, shortcuts
+from . import avatars, backup, counts, dashboard, inbox, known, labels, platforms, profiles, rescue, rewind
+from . import sessions, shortcuts
 from . import themes as theme_vocabulary
 from .resolve import URL_RE, Resolved, browsable_url, canonical_form, detect_platform, extract_url, platform_label, resolve
 
@@ -151,9 +152,51 @@ def _mark_the_mac_seen() -> None:
         return
     conn = db.connect()
     try:
-        db.set_meta(conn, MAC_SEEN, db.now_iso())
+        now = db.now_iso()
+        db.set_meta(conn, MAC_SEEN, now)
+        # Whether the Mac can see the phone's inbox, so a failed save only
+        # promises the inbox when something is really reading it.
+        db.set_meta(conn, INBOX_READ, now if inbox.STATUS.found else None)
     finally:
         conn.close()
+
+
+#: When Faves on the Mac last found the phone's inbox file (unset: it can't).
+INBOX_READ = "inbox_read"
+
+
+def _inbox_is_read(conn: sqlite3.Connection, now: Optional[datetime] = None) -> bool:
+    """Is something reading the phone's inbox file: this Mac, or -- for the
+    cloud copy -- Faves on the Mac within the last day?"""
+    if not db.on_postgres():
+        return bool(inbox.STATUS.found)
+    seen = db.get_meta(conn, INBOX_READ)
+    if not seen:
+        return False
+    try:
+        when = datetime.fromisoformat(seen.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return (now or datetime.now(timezone.utc)) - when < timedelta(days=1)
+
+
+def _save_failed_words() -> str:
+    """What a phone hears when a save fails on Faves' side: the inbox only
+    if something is reading it, else what to do instead."""
+    try:
+        conn = db.connect()
+        try:
+            read = _inbox_is_read(conn)
+        finally:
+            conn.close()
+    except Exception:  # the library itself may be what failed
+        read = False
+    if read:
+        return "Faves couldn't save it just now. It's in your inbox, and Faves will add it from there."
+    return ("Faves couldn't save it just now. Try sharing it again in a minute, "
+            "or paste the link on Faves' Keep page.")
 
 
 async def _look_up_likes() -> int:
@@ -284,6 +327,9 @@ async def _keep_in_sync() -> None:
                     log.warning("couldn't sign the phone shortcuts for the cloud copy: %s", exc)
             if not first_pass:
                 await run_in_threadpool(_mark_the_mac_seen)
+                if backup.due():
+                    made = await run_in_threadpool(backup.make, None, lambda _: None)
+                    log.info("backed up the library to %s", made)
                 await _finish_recent()
                 await _read_labels()
                 await _read_pictures()
@@ -359,20 +405,40 @@ def log_save(request: Request, message: str) -> None:
         print(f"faves: {message}", flush=True)
 
 
+def _from_this_mac(request: Request) -> bool:
+    """A request made on the machine Faves runs on (not through a proxy)."""
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1") and "x-forwarded-for" not in request.headers
+
+
+def needs_password(request: Request) -> bool:
+    """Whether this request must carry the Faves password to see anything.
+
+    Always in the cloud. On the Mac, whenever a password is set: Faves then
+    listens on the wi-fi so a phone can save to it, and with the library in
+    the cloud that is the whole library, open to anyone on the same network.
+    Only the Mac itself goes straight in.
+    """
+    if cloud.active(request):
+        return True
+    return bool(os.environ.get("FAVORITES_TOKEN")) and not _from_this_mac(request)
+
+
 @app.middleware("http")
 async def sign_in_first(request: Request, call_next):
-    """In the cloud, nothing shows until this browser has the Faves password.
+    """Nothing shows until this browser has the Faves password: in the cloud,
+    and on the Mac for anything but the Mac itself.
 
-    Fails closed: with a setting missing, every page says which one, rather
-    than opening up.
+    Fails closed: in the cloud, with a setting missing, every page says which
+    one, rather than opening up.
     """
-    if not cloud.active(request) or cloud.is_open(request.url.path):
+    if not needs_password(request) or cloud.is_open(request.url.path):
         return await call_next(request)
-    if cloud.missing():
+    if cloud.active(request) and cloud.missing():
         return templates.TemplateResponse(request, "signin.html", {
             "missing": [(name, cloud.NEEDS[name]) for name in cloud.missing()], "chrome": "bare",
         }, status_code=503)
-    if unlocked(request):
+    if await run_in_threadpool(unlocked, request):
         return await call_next(request)
     if request.url.path in SAVE_PATHS:
         how = _how_supplied(request)
@@ -381,10 +447,13 @@ async def sign_in_first(request: Request, call_next):
     if "text/html" in request.headers.get("accept", ""):
         here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse("/signin?" + urlencode({"next": here}), status_code=303)
+    if request.url.path == "/save":
+        return JSONResponse({"detail": "Sign in to Faves first.", "said": SAVE_REFUSED[401]},
+                            status_code=401)
     return JSONResponse({"detail": "Sign in to Faves first."}, status_code=401)
 
 
-def get_db():
+def get_db(request: Request):
     """One connection per request.
 
     SQLite connections are not safe to share across threads, and FastAPI runs
@@ -393,6 +462,7 @@ def get_db():
     """
     conn = db.connect()
     try:
+        counts.page_opened(conn, request)
         yield conn
     finally:
         conn.close()
@@ -409,25 +479,22 @@ def require_token(request: Request) -> None:
         raise HTTPException(status_code=401, detail="bad or missing token")
 
 
-#: Set on a phone's browser once you type the password on the Keep page, so
-#: saving from that browser -- and Android's share sheet -- needs no header.
+#: Set on a browser once you type the password, so that browser -- and
+#: Android's share sheet -- needs no header. It holds a sign-in, never the
+#: password itself (see favorites.sessions).
 KEY_COOKIE = "favorites_key"
 
 
 def unlocked(request: Request) -> bool:
     """True when this request may save: no password set, or it carries it --
-    as a Bearer header, a ?token=, or the cookie the Keep page sets."""
+    as a Bearer header (the shortcuts, the extension), or a browser's sign-in."""
     expected = os.environ.get("FAVORITES_TOKEN")
     if not expected:
         return True
-    return secrets.compare_digest(_supplied(request), expected)
-
-
-def _supplied(request: Request) -> str:
     header = request.headers.get("authorization", "")
-    return header[7:] if header.lower().startswith("bearer ") else (
-        request.query_params.get("token") or request.cookies.get(KEY_COOKIE) or ""
-    )
+    if header.lower().startswith("bearer "):
+        return secrets.compare_digest(header[7:], expected)
+    return sessions.valid(request.cookies.get(KEY_COOKIE) or "", expected)
 
 
 def _how_supplied(request: Request) -> str:
@@ -438,7 +505,7 @@ def _how_supplied(request: Request) -> str:
     if header:
         return "an Authorization header without 'Bearer '"
     if request.query_params.get("token"):
-        return "?token="
+        return "?token=, which Faves no longer accepts"
     if request.cookies.get(KEY_COOKIE):
         return "a signed-in browser"
     return "nothing"
@@ -791,10 +858,10 @@ async def _save_refused(request: Request, exc: StarletteHTTPException):
     if request.url.path != "/save":
         return await http_exception_handler(request, exc)
     words = SAVE_REFUSED.get(exc.status_code) if exc.status_code != 400 else str(exc.detail)
-    return JSONResponse(
-        {"detail": exc.detail, "said": words or "Faves couldn't save it just now. It's in your "
-                                                "inbox, and Faves will add it from there."},
-        status_code=exc.status_code, headers=getattr(exc, "headers", None))
+    if not words:
+        words = await run_in_threadpool(_save_failed_words)
+    return JSONResponse({"detail": exc.detail, "said": words},
+                        status_code=exc.status_code, headers=getattr(exc, "headers", None))
 
 
 #: What the automatic shortcut may keep: it sends every link on the clipboard.
@@ -1488,10 +1555,11 @@ async def finish_some(conn: sqlite3.Connection = Depends(get_db)):
 
 @app.get("/signin", response_class=HTMLResponse)
 def signin(request: Request, next: str = "/", error: str = ""):
-    """The cloud copy's front door: the Faves password, once per browser."""
-    if not cloud.active(request):
+    """The front door, in the cloud or on the Mac's wi-fi: the Faves password,
+    once per browser."""
+    if not needs_password(request):
         return RedirectResponse("/keep", status_code=303)
-    missing = [(name, cloud.NEEDS[name]) for name in cloud.missing()]
+    missing = [(name, cloud.NEEDS[name]) for name in cloud.missing()] if cloud.active(request) else []
     return templates.TemplateResponse(request, "signin.html", {
         "missing": missing, "next": _back(next, "/"), "error": error, "chrome": "bare",
     }, status_code=503 if missing else 200)
@@ -1499,24 +1567,39 @@ def signin(request: Request, next: str = "/", error: str = ""):
 
 @app.post("/unlock")
 def unlock(request: Request, password: str = Form(""), next: str = Form("/keep")):
-    """Remember the password on this browser for a year, so it can save."""
+    """Sign this browser in for a year, so it can see and save.
+
+    The cookie holds a sign-in made from the password, never the password: a
+    copied cookie can be cancelled (Sign out everywhere) without changing the
+    password every shortcut carries.
+    """
     expected = os.environ.get("FAVORITES_TOKEN") or ""
+    front_door = needs_password(request)
     if not expected or not secrets.compare_digest(password.strip(), expected):
-        if cloud.active(request):
+        if front_door:
             return RedirectResponse("/signin?" + urlencode({"next": _back(next, "/"), "error": "password"}),
                                     status_code=303)
         return RedirectResponse("/keep?error=password", status_code=303)
-    in_cloud = cloud.active(request)
-    resp = RedirectResponse(_back(next, "/" if in_cloud else "/keep"), status_code=303)
-    resp.set_cookie(KEY_COOKIE, expected, max_age=365 * 24 * 3600, httponly=True, samesite="lax",
-                    secure=request.url.scheme == "https" or in_cloud)
+    resp = RedirectResponse(_back(next, "/" if front_door else "/keep"), status_code=303)
+    resp.set_cookie(KEY_COOKIE, sessions.new(expected), max_age=sessions.LASTS, httponly=True,
+                    samesite="lax", secure=request.url.scheme == "https" or cloud.active(request))
     return resp
 
 
 @app.post("/lock")
 def lock(request: Request):
-    """Forget the password on this browser."""
-    resp = RedirectResponse("/signin" if cloud.active(request) else "/keep", status_code=303)
+    """Sign this browser out."""
+    resp = RedirectResponse("/signin" if needs_password(request) else "/keep", status_code=303)
+    resp.delete_cookie(KEY_COOKIE)
+    return resp
+
+
+@app.post("/signout-everywhere")
+def signout_everywhere(request: Request):
+    """Cancel every browser's sign-in, this one too. The shortcuts and the
+    extension carry the password itself, so they go on saving."""
+    sessions.cancel_all()
+    resp = RedirectResponse("/signin" if needs_password(request) else "/sync?done=signed-out", status_code=303)
     resp.delete_cookie(KEY_COOKIE)
     return resp
 
@@ -2050,10 +2133,7 @@ def _on_this_mac(request: Request) -> bool:
     Things that should only happen at the Mac itself -- showing the password,
     signing in to Google -- check this. A phone on the wi-fi is not the Mac.
     """
-    if cloud.active(request):
-        return False
-    host = request.client.host if request.client else ""
-    return host in ("127.0.0.1", "::1") and "x-forwarded-for" not in request.headers
+    return not cloud.active(request) and _from_this_mac(request)
 
 
 def _wifi_address() -> Optional[str]:
@@ -2116,6 +2196,7 @@ def sync_page(request: Request, conn: sqlite3.Connection = Depends(get_db)):
         "flash": request.query_params.get("done", ""),
         "can_sign": shortcuts.can_sign(), "unlocked": unlocked(request),
         "shortcut_links": SHORTCUT_SLUGS, "inbox": inbox.STATUS, "inbox_path": str(inbox.path()),
+        "inbox_read": _inbox_is_read(conn),
         "q": "", "total": db.count(conn),
         "missing": museum.pending_count(conn), "lookup": lookup_status(),
         "gone": conn.execute("SELECT count(*) FROM items WHERE resolve_status = ?", (db.GONE,)).fetchone()[0],
@@ -2271,6 +2352,17 @@ def connections_page(request: Request, conn: sqlite3.Connection = Depends(get_db
     groups = _connections(request, conn, datetime.now(timezone.utc))
     return templates.TemplateResponse(request, "connections.html", {
         "groups": groups, "needs": sum(r["state"] == "need" for _, rows in groups for r in rows),
+        "q": "", "total": db.count(conn), "nav": "connections",
+    })
+
+
+@app.get("/counts", response_class=HTMLResponse)
+def counts_page(request: Request, days: int = 28, conn: sqlite3.Connection = Depends(get_db)):
+    """Which pages you open, and how often: the private count (favorites.counts)."""
+    days = days if days in (7, 28, 90) else 28
+    rows, first, active = counts.since(conn, days)
+    return templates.TemplateResponse(request, "counts.html", {
+        "rows": rows, "first": first, "active": active, "days": days,
         "q": "", "total": db.count(conn), "nav": "connections",
     })
 
