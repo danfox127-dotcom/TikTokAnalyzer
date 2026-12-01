@@ -151,7 +151,7 @@ class TestTheWatchedFolder:
         assert r["added"] == 0 and r["likes"] == 1
 
     def test_downloads_already_read_are_read_once_more(self):
-        assert watch.import_key("abc", "instagram") == "abc:v2"
+        assert watch.import_key("abc", "instagram") == "abc:v3"
 
 
 class TestStats:

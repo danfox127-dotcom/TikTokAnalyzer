@@ -200,6 +200,16 @@ CREATE TABLE IF NOT EXISTS page_counts (
     PRIMARY KEY (day, page)
 );
 
+-- Who you follow on a platform, from its download (importers/
+-- instagram_dossier.py): each account and when you followed it, to set
+-- beside what you save and like. Replaced by each newer download.
+CREATE TABLE IF NOT EXISTS follows (
+    platform    TEXT NOT NULL,
+    handle      TEXT NOT NULL,
+    followed_at TEXT,
+    PRIMARY KEY (platform, handle)
+);
+
 -- SQLite's json_each over a JSON list kept as text, and its length.
 CREATE OR REPLACE FUNCTION json_each(text) RETURNS TABLE (key integer, value text)
 LANGUAGE sql IMMUTABLE AS $$

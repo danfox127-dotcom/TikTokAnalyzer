@@ -797,6 +797,26 @@ private have none to give, and keep their caption card.
 
 Reels are recorded as short-form video, the same as TikToks and YouTube Shorts.
 
+**What Instagram knows, and who you follow.** The full download (*All
+available information*, JSON) holds much more than saves and likes.
+`importers/instagram_dossier.py` keeps a summary of it beside TikTok's, on
+*Stats → What they know*: how many things Instagram wrote down and of what
+kind; how many advertisers uploaded a customer list that matched you, or
+matched you through their own website, app or store (with a few names); the
+labels Meta uses to reach you, its AI's interests for you and the places it
+thinks you care about; the last week of ads you were shown (Instagram keeps
+only about seven days), by advertiser; and your logins, by kind of device.
+Messages are counted, never read; internet addresses are counted, never kept;
+comments, contacts, payment and autofill details, and followers' names are
+not read at all.
+
+The accounts you follow are kept as a list (`follows`), each with the date you
+followed it, and **Who you follow** (`/follows`) sets it beside your library:
+the accounts you save from but don't follow, and the ones you follow but have
+never liked or saved anything from. A creator's page says how long you've
+followed them. Each newer download replaces the list. `python -m
+favorites.importers.instagram_dossier <zip or folder>` reads a download by hand.
+
 **Likes are history, not saves.** With **Likes** ticked, the download holds
 `likes/liked_posts.json` (every post you liked, when, and its author) and
 `liked_comments.json`. Likes go into `activity` as Instagram's history, the
@@ -992,7 +1012,8 @@ library.
 | `cloud_move.py`, `move-to-cloud.command` | Moves the Mac's library into the cloud |
 | `museum.py` | The digest, the rotating shelves and the hooks (On this day, topics, threads) |
 | `rewind.py` | Rewind: a month on TikTok from your export, and the Mac's look-ups of your likes |
-| `known.py` | What TikTok knows: the latest export's summary, in plain words |
+| `known.py` | What TikTok and Instagram know: the latest download's summary, in plain words |
+| `follows.py` | Who you follow, beside what you save and like |
 | `dashboard.py` | Stats: saves, TikTok and Instagram for any range and app, what each source covers, and the findings |
 | `explore.py` | Search and filters, including On this day |
 | `looks.py` | Each theme's band colour, icon and emoji |
