@@ -190,6 +190,16 @@ CREATE TABLE IF NOT EXISTS rescue_skipped (
     PRIMARY KEY (platform, ref)
 );
 
+-- How often each page was opened, by day (favorites/counts.py): which pages
+-- you actually use. Only the page's pattern, like /item/{item_id} -- never a
+-- search, a link or anything else you typed.
+CREATE TABLE IF NOT EXISTS page_counts (
+    day   TEXT NOT NULL,
+    page  TEXT NOT NULL,
+    n     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, page)
+);
+
 -- SQLite's json_each over a JSON list kept as text, and its length.
 CREATE OR REPLACE FUNCTION json_each(text) RETURNS TABLE (key integer, value text)
 LANGUAGE sql IMMUTABLE AS $$

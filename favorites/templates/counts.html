@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set back = '/connections' %}{% set back_label = 'Connections' %}
+{% block title %}Pages you open · Faves{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <p class="rr-label">📊 Pages you open</p>
+  <h1 class="rr-h-l">The last {{ days }} days</h1>
+  <p class="hint">Each time a page opens, Faves adds one to its count for the day. Only the kind of page is
+    kept, never which save or what you searched. It stays in your library and goes nowhere else.
+    {% if first %}Counting began {{ first }}.{% endif %}</p>
+  <p class="hint">{% for d in (7, 28, 90) %}{% if d == days %}<b>{{ d }} days</b>{% else %}<a href="/counts?days={{ d }}">{{ d }} days</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+</section>
+
+{% if rows %}
+<table class="counts-table">
+  <thead><tr><th scope="col">Page</th><th scope="col">Opened</th><th scope="col">On days</th><th scope="col">Last</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td><code>{{ r.page }}</code></td><td>{{ r.opened }}</td><td>{{ r.days }} of {{ active }}</td><td>{{ r.last }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="hint">Nothing counted yet. Open a few pages and come back.</p>
+{% endif %}
+
+<style>
+  .counts-table { width: 100%; border-collapse: collapse; margin: 1rem 0 2rem; font-size: .95rem; }
+  .counts-table th, .counts-table td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid rgba(0,0,0,.08); }
+  .counts-table td:nth-child(n+2), .counts-table th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+  .counts-table code { word-break: break-all; }
+</style>
+{% endblock %}

@@ -108,12 +108,13 @@ class TestToken:
         assert client.post("/save", json={"url": url},
                            headers={"Authorization": "Bearer s3cret"}).status_code == 201
 
-    def test_a_query_token_works_for_share_targets(self, client, monkeypatch, tiktok_ok):
-        # An iOS Shortcut can attach a header, but a PWA share target cannot.
+    def test_a_password_in_the_address_is_not_accepted(self, client, monkeypatch, tiktok_ok):
+        # It ends up in logs and browser history; a share target signs in instead.
         monkeypatch.setenv("FAVORITES_TOKEN", "s3cret")
         resp = client.post("/save?token=s3cret", json={
             "url": "https://www.tiktok.com/@citydesk/video/7123"})
-        assert resp.status_code == 201
+        assert resp.status_code == 401
+        assert resp.json()["said"].startswith("Faves didn't accept the password")
 
 
 class TestShareTarget:
@@ -529,7 +530,8 @@ class TestKeepingInSync:
     def test_the_password_shows_only_on_the_mac(self, mac, client, monkeypatch):
         monkeypatch.setenv("FAVORITES_TOKEN", "sesame-123")
         assert "sesame-123" in mac.get("/sync").text
-        page = client.get("/sync").text  # a phone on the wi-fi
+        client.post("/unlock", data={"password": "sesame-123"})  # a phone on the wi-fi
+        page = client.get("/sync").text
         assert "sesame-123" not in page and "shown only on the Mac" in page
 
     def test_always_on_or_the_white_screen_hint(self, mac, tmp_path, monkeypatch):
@@ -739,8 +741,11 @@ class TestAutoSave:
 class TestKeepingFromThePhone:
     @pytest.fixture
     def locked(self, client, monkeypatch):
+        """The Keep page on the Mac itself, with a password set: open to look
+        at, but it asks for the password before keeping anything."""
         monkeypatch.setenv("FAVORITES_TOKEN", "sesame-123")
-        return client
+        with TestClient(app, client=("127.0.0.1", 50000)) as c:
+            yield c
 
     def test_the_tab_bar_has_shuffle_and_keep_is_under_more(self, client):
         page = client.get("/").text
@@ -786,6 +791,49 @@ class TestKeepingFromThePhone:
         locked.post("/unlock", data={"password": "sesame-123"})
         locked.post("/lock")
         assert "Remember this phone" in locked.get("/keep").text
+
+    def test_the_cookie_holds_a_sign_in_not_the_password(self, locked):
+        resp = locked.post("/unlock", data={"password": "sesame-123"}, follow_redirects=False)
+        assert "sesame-123" not in resp.headers["set-cookie"]
+        # Made up, or made with another password, it opens nothing.
+        locked.cookies.clear()
+        locked.cookies.set("favorites_key", "sesame-123")
+        assert "Remember this phone" in locked.get("/keep").text
+
+    def test_a_phone_on_the_wifi_signs_in_before_it_sees_anything(self, client, monkeypatch, tiktok_ok):
+        monkeypatch.setenv("FAVORITES_TOKEN", "sesame-123")
+        html = {"accept": "text/html"}
+        for path in ("/", "/keep", "/sync", "/item/1", "/search?q=x"):
+            resp = client.get(path, headers=html, follow_redirects=False)
+            assert resp.status_code == 303 and resp.headers["location"].startswith("/signin"), path
+        assert client.post("/keep", data={"url": "https://www.tiktok.com/@citydesk/video/7123"},
+                           follow_redirects=False).status_code == 401
+        resp = client.post("/unlock", data={"password": "sesame-123", "next": "/keep"}, follow_redirects=False)
+        assert resp.headers["location"] == "/keep"
+        resp = client.post("/keep", data={"url": "https://www.tiktok.com/@citydesk/video/7123"},
+                           follow_redirects=False)
+        assert resp.headers["location"].endswith("?saved=1")
+        # The same sign-in lets Android's share sheet save, too.
+        resp = client.get("/share-target?url=https://www.tiktok.com/@citydesk/video/7124",
+                          follow_redirects=False)
+        assert resp.status_code == 303 and "saved=1" in resp.headers["location"]
+        # The phone's shortcut still sends the password itself, and still saves.
+        resp = client.post("/save", json={"url": "https://www.tiktok.com/@citydesk/video/7125"},
+                           headers={"Authorization": "Bearer sesame-123"}, cookies={})
+        assert resp.status_code == 201
+
+    def test_signing_out_every_browser(self, client, monkeypatch):
+        from favorites import sessions
+        monkeypatch.setenv("FAVORITES_TOKEN", "sesame-123")
+        client.post("/unlock", data={"password": "sesame-123"})
+        kept = client.cookies.get("favorites_key")
+        assert client.get("/keep", headers={"accept": "text/html"}, follow_redirects=False).status_code == 200
+        client.post("/signout-everywhere")
+        client.cookies.set("favorites_key", kept)  # a copy kept somewhere else
+        resp = client.get("/keep", headers={"accept": "text/html"}, follow_redirects=False)
+        assert resp.status_code == 303
+        sessions.forget()  # another running copy, reading the round afresh
+        assert client.get("/keep", headers={"accept": "text/html"}, follow_redirects=False).status_code == 303
 
     def test_saving_without_it_is_still_refused(self, locked):
         assert locked.post("/save", json={"url": "https://www.tiktok.com/@a/video/1"}).status_code == 401

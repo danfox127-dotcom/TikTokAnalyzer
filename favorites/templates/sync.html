@@ -213,7 +213,7 @@
     </article>
     <article class="export-card tone-mint rr-reveal" style="--i:2">
       <header><span class="em" aria-hidden="true">🛟</span><div><h3>The safety net</h3>
-        <p class="when">{% if cloud %}Read by Faves on your Mac{% elif inbox.found %}Faves can see your inbox{% if inbox.rescued %} · <b>{{ inbox.rescued }} rescued</b>{% endif %}{% else %}No inbox on this Mac yet{% endif %}</p></div></header>
+        <p class="when">{% if cloud %}{% if inbox_read %}Read by Faves on your Mac{% else %}<b>Not being read:</b> Faves on your Mac hasn't found it{% endif %}{% elif inbox.found %}Faves can see your inbox{% if inbox.rescued %} · <b>{{ inbox.rescued }} rescued</b>{% endif %}{% else %}No inbox on this Mac yet{% endif %}</p></div></header>
       <p class="wait">Both shortcuts write each link to <b>Faves inbox.txt</b> in iCloud Drive before sending it, which works even with no connection. Faves reads the inbox every minute and saves anything that didn't arrive, with the date you shared it.</p>
       {% if inbox.recent %}<ul class="inbox-recent">{% for l in inbox.recent[:3] %}<li><code>{{ l }}</code></li>{% endfor %}</ul>{% endif %}
       {% if on_mac and not inbox.found %}<p class="wait">It appears after your first save with the new shortcut. If macOS asks whether Terminal may use iCloud Drive, choose Allow.</p>{% endif %}

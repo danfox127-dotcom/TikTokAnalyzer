@@ -211,6 +211,16 @@ CREATE TABLE IF NOT EXISTS rescue_skipped (
     PRIMARY KEY (platform, ref)
 );
 
+-- How often each page was opened, by day (favorites/counts.py): which pages
+-- you actually use. Only the page's pattern, like /item/{item_id} -- never a
+-- search, a link or anything else you typed.
+CREATE TABLE IF NOT EXISTS page_counts (
+    day   TEXT NOT NULL,
+    page  TEXT NOT NULL,
+    n     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, page)
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
     item_id UNINDEXED,
     title,

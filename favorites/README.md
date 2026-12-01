@@ -862,9 +862,11 @@ What it does, and doesn't:
   as WebP. A full-size TikTok cover can be several megabytes; the copy is
   tens of kilobytes. From then on, pictures fetched for the cloud library
   are kept phone-sized too. The file on the Mac keeps its originals.
-- **The file on your Mac is never changed.** It is opened read-only. It stays
-  as it was, a complete backup. To go back to it, take the `DATABASE_URL`
-  line out of `~/.favorites.env` and double-click `start.command`.
+- **The file on your Mac is never changed.** It is opened read-only, and
+  stays as it was on the day of the move. It is not a backup of what you
+  save afterwards: for that, see *Backups* below. To go back to it, take the
+  `DATABASE_URL` line out of `~/.favorites.env` and double-click
+  `start.command`.
 - **It is safe to run again.** Saves are matched by their link, never by
   number, so nothing is duplicated. Where the cloud already has something,
   the cloud's version wins: a note written on your phone after the move
@@ -912,7 +914,36 @@ To switch it on, in one sitting:
 **It shows nothing without the password.** Every page asks for it once per
 phone or browser, then remembers it for a year. If a setting is missing it
 says which one, and shows nothing else: it never falls back to being open.
-Change `FAVORITES_TOKEN` (on the Mac and in Vercel) to sign every browser out.
+The browser keeps a sign-in made from the password, never the password
+itself. **Connections → Sign out every browser** cancels them all, for a lost
+phone, while the shortcuts and the extension, which send the password, keep
+saving. Changing `FAVORITES_TOKEN` (on the Mac and in Vercel) signs every
+browser out too. The password goes in a header (`Authorization: Bearer ...`);
+a `?token=` in the address is no longer accepted.
+
+**The Mac asks for it too.** With a password set, Faves on the Mac listens on
+the wi-fi so a phone can save to it, and with the library in the cloud that
+is the whole library. So every page asks for the password there as well,
+except on the Mac itself (`localhost`).
+
+**Backups.** Supabase keeps its own daily backups for a week, but only Supabase
+holds them. So once a week, Faves on the Mac also copies the whole library
+into an ordinary library file in `~/Documents/Faves backups` and keeps the
+last eight. Each copy is opened again and counted against the cloud before it
+is kept. To make one now, or look inside one:
+
+```bash
+python -m favorites.backup
+python -m favorites.backup --check "~/Documents/Faves backups/faves-2026-12-01-1200.db"
+```
+
+To put one back into the cloud: `python -m favorites.cloud_move --from <file>`.
+It fills in whatever the cloud is missing and never duplicates a save.
+
+**Which pages you use.** Each page opened adds one to that page's count for
+the day, kept in the library: the kind of page only (`/item/{item_id}`), never
+which save or what you searched. **Connections → Which pages you open** shows
+it.
 
 **What happens where.** The cloud copy only answers requests. It can't watch a
 folder or wake up every minute, so Faves on the Mac keeps doing that, into

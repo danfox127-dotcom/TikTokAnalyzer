@@ -252,7 +252,8 @@ if [ -n "${FAVORITES_TOKEN:-}" ]; then
   ts="$(tailscale_ip)"
   [ -z "$ts" ] && command -v tailscale >/dev/null 2>&1 && ts="$(quick tailscale ip -4)"
   [ -n "$ts" ] && say "   From anywhere:     http://$ts:$PORT   (Tailscale)"
-  say "   Your phone needs the password from $ENV_FILE."
+  say "   Anything but this Mac needs the password from $ENV_FILE,"
+  say "   even to look: the wi-fi can reach this copy of Faves."
 else
   HOST="127.0.0.1"
   say "   Open it here: http://localhost:$PORT"

@@ -6,7 +6,7 @@
 # first time, it asks for the cloud library's address and keeps it in
 # ~/.favorites.env, so Faves on this Mac uses the cloud library from then on.
 #
-# The file on this Mac is only read, never changed: it stays a complete backup.
+# The file on this Mac is only read, never changed: it stays as it was today.
 # Running this again is safe -- it only fills in what the cloud is missing.
 #
 # At the end it opens Vercel's settings page and puts the two settings the

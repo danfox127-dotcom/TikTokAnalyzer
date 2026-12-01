@@ -104,12 +104,14 @@ def phone(tmp_path, monkeypatch):
 class TestInstalling:
     def test_a_locked_phone_is_sent_to_unlock_first(self, phone, fake_shortcuts_command):
         assert phone.get("/shortcuts/save-to-faves.shortcut").status_code == 401
-        page = phone.get("/sync").text
-        assert "unlock it on the Keep page" in page and 'href="/shortcuts/' not in page
+        # The phone on the wi-fi sees nothing of the library before signing in.
+        resp = phone.get("/sync", headers={"accept": "text/html"}, follow_redirects=False)
+        assert resp.status_code == 303 and resp.headers["location"].startswith("/signin")
+        assert 'href="/shortcuts/' not in phone.get("/signin?next=/sync").text
 
     def test_an_unlocked_phone_gets_the_shortcut_with_the_address_that_works_anywhere(
             self, phone, fake_shortcuts_command):
-        phone.cookies.set(app_module.KEY_COOKIE, "sesame")
+        phone.post("/unlock", data={"password": "sesame"})
         page = phone.get("/sync").text
         assert 'href="/shortcuts/save-to-faves.shortcut"' in page
         assert 'href="/shortcuts/save-copied-link.shortcut"' in page
@@ -123,17 +125,18 @@ class TestInstalling:
     def test_without_the_shortcuts_command_it_says_so_and_offers_the_steps(self, phone, monkeypatch):
         monkeypatch.setattr(shortcuts.shutil, "which", lambda name: None)
         shortcuts._signed.clear()
-        phone.cookies.set(app_module.KEY_COOKIE, "sesame")
+        phone.post("/unlock", data={"password": "sesame"})
         resp = phone.get("/shortcuts/save-copied-link.shortcut")
         assert resp.status_code == 503 and "macOS 12" in resp.text
         page = phone.get("/sync").text
         assert "can't prepare ready-made shortcuts" in page and "Build it yourself" in page
 
     def test_unknown_shortcut(self, phone):
+        phone.post("/unlock", data={"password": "sesame"})
         assert phone.get("/shortcuts/nope.shortcut").status_code == 404
 
     def test_set_up_this_phone_offers_all_three(self, phone, fake_shortcuts_command):
-        phone.cookies.set(app_module.KEY_COOKIE, "sesame")
+        phone.post("/unlock", data={"password": "sesame"})
         page = phone.get("/setup").text
         for slug in app_module.SHORTCUT_SLUGS:
             assert f'href="/shortcuts/{slug}.shortcut"' in page
@@ -141,12 +144,14 @@ class TestInstalling:
         assert phone.get("/shortcuts/auto-save-copied-link.shortcut").status_code == 200
 
     def test_set_up_this_phone_signs_in_first(self, phone, fake_shortcuts_command):
-        page = phone.get("/setup").text
+        resp = phone.get("/setup", headers={"accept": "text/html"}, follow_redirects=False)
+        assert resp.headers["location"] == "/signin?next=%2Fsetup"
+        page = phone.get(resp.headers["location"]).text
         assert 'action="/unlock"' in page and 'name="next" value="/setup"' in page
         assert 'href="/shortcuts/' not in page
 
     def test_set_up_this_phone_shows_the_last_save_from_a_phone(self, phone, fake_shortcuts_command):
-        phone.cookies.set(app_module.KEY_COOKIE, "sesame")
+        phone.post("/unlock", data={"password": "sesame"})
         conn = db.connect()
         db.upsert_item(conn, {"canonical_url": "https://www.tiktok.com/video/7", "shared_url": "x",
                               "platform": "tiktok", "title": "the zoning meeting went sideways",
@@ -163,7 +168,7 @@ class TestOnceInTheCloud:
     def on_the_cloud_library(self, phone, monkeypatch):
         from favorites import cloud
         monkeypatch.setattr(app_module, "_cloud_address", lambda request: cloud.address())
-        phone.cookies.set(app_module.KEY_COOKIE, "sesame")
+        phone.post("/unlock", data={"password": "sesame"})
         return phone
 
     def sends_to(self, data: bytes) -> str:
