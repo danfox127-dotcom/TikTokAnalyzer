@@ -341,3 +341,46 @@ class TestTheEarlyRead:
         assert seen and all(k and not k & (set(free) | out) for k in seen)
         assert "https://" not in json.dumps(got)            # totals only
         assert 0 <= got["the_rules_filed"]["C (word counts)"]["best_guess_is_one_of_yours"] <= 1
+
+
+@pytest.fixture(scope="module")
+def second(drawn):
+    from scripts.topics_eval import fresh as F
+    lib, truth, first = drawn
+    used = {e["url"] for e in first["picked"] + first["spares"]}
+    plan = F.fresh_plan(lib, used, seed=5)
+    words = M.WordCounts([M.words_of(r) for r in lib.rows.values()])
+    return F, lib, truth, used, plan, F.seal(lib, plan, words, None)
+
+
+class TestAFreshTest:
+    """Answers are sealed before anyone labels, and nothing is used twice."""
+
+    def test_it_draws_only_saves_no_test_has_used(self, second):
+        F, lib, truth, used, plan, sealed = second
+        urls = [e["url"] for e in plan["picked"] + plan["spares"]]
+        assert len(plan["picked"]) == F.SAVES and len(set(urls)) == len(urls)
+        assert not used & set(urls)
+
+    def test_it_gives_one_topic_at_most(self, second):
+        F, *_, sealed = second
+        assert all(len(a) <= 1 for a in sealed["answers"][sealed["candidate"]].values())
+
+    def test_changed_answers_are_refused(self, second):
+        F, *_, sealed = second
+        changed = json.loads(json.dumps(sealed))
+        changed["answers"][sealed["candidate"]][next(iter(sealed["creators"]))] = ["Travel"]
+        with pytest.raises(SystemExit):
+            F.verdict(changed, [])
+
+    def test_the_recall_rule_allows_three_points_and_no_more(self, second):
+        F, lib, truth, used, plan, sealed = second
+        items = [{"url": e["url"], "main": truth[e["url"]], "also": [], "weight": 1.0} for e in plan["picked"]]
+        rules = {x["url"]: [x["main"]] if k < 90 else [] for k, x in enumerate(items)}
+        def recall_passes(found):
+            body = {k: v for k, v in sealed.items() if k != "seal"}
+            body["answers"] = {"themes.py": rules, sealed["candidate"]: {
+                x["url"]: [x["main"]] if k < found else [] for k, x in enumerate(items)}}
+            got = F.verdict({**body, "seal": F.fingerprint([body])}, items)
+            return got["gate"]["recall is at most 3 points lower"]
+        assert recall_passes(88) and not recall_passes(86)

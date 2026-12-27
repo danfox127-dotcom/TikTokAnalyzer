@@ -69,11 +69,14 @@ class TestWeighingThem:
                                                          "keywords": ["kexp", "live music"]})
         assert kept == ["Music"] and why["Music"][0] == "YouTube’s own label: “Music”"
 
-    def test_keywords_and_places_count_a_little(self):
+    def test_a_place_in_new_york_doesnt_make_it_about_new_york(self):
         kept, why = about("Just some information", {"source": "TikTok", "categories": ["Education"],
                                                     "places": ["Brooklyn Bridge Park"]})
-        assert kept == ["How-to & learning", "New York"]
-        assert why["New York"] == ["tagged at Brooklyn Bridge Park"]
+        assert kept == ["How-to & learning"]
+
+    def test_other_places_still_count_a_little(self):
+        kept, why = about("Just some information", {"source": "TikTok", "categories": [], "places": ["Art Museum"]})
+        assert "tagged at Art Museum" in [r for reasons in why.values() for r in reasons]
 
     def test_pets_on_a_dog_video_is_just_dogs(self):
         found = {"source": "TikTok", "categories": ["Pets"], "keywords": ["husky talking", "funny husky"]}
