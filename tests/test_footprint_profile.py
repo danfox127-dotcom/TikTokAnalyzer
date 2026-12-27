@@ -35,6 +35,7 @@ class TestCleanTitle:
         ("Marisol Reyes (@marisol) | TikTok", "Marisol Reyes"),
         ("Marisol Reyes - YouTube", "Marisol Reyes"),
         ("Instagram", None),
+        ("X", None),  # all X tells a signed-out visitor
         ("", None),
     ])
     def test_platform_decoration_is_removed(self, title, expected):

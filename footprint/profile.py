@@ -150,7 +150,7 @@ def clean_title(title: Optional[str], site_name: str, username: str) -> Optional
     t = re.split(r"\s+(?:\||•|·|–|—|-)\s+", t)[0]
     t = re.sub(r"\s*\((?:@)?" + re.escape(username) + r"\)\s*", " ", t, flags=re.I)
     t = re.sub(r"\s*\(@[^)]*\)\s*", " ", t).strip(" @")
-    if not t or t.lower() in {site_name.lower(), "profile", "user", "login", "log in"}:
+    if not t or t.lower() in {site_name.lower(), "x", "profile", "user", "login", "log in"}:
         return None
     return t
 

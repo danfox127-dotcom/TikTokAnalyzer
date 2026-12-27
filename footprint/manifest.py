@@ -66,6 +66,17 @@ def home() -> Path:
     return path
 
 
+def fill(template: str, username: str) -> str:
+    """An address template with the username put in.
+
+    A Bluesky name with a dot in it is already whole (``mozilla.org``): only
+    plain names live under ``bsky.social``.
+    """
+    if "." in username:
+        template = template.replace(PLACEHOLDER + ".bsky.social", PLACEHOLDER)
+    return template.replace(PLACEHOLDER, quote(username, safe="@._-~"))
+
+
 @dataclass(frozen=True)
 class Probe:
     """One recipe for asking a site whether an account exists.
@@ -126,7 +137,7 @@ class Probe:
         return True
 
     def request_url(self, username: str) -> str:
-        return self.url.replace(PLACEHOLDER, quote(self.username_for(username), safe="@._-~"))
+        return fill(self.url, self.username_for(username))
 
 
 @dataclass
@@ -142,7 +153,7 @@ class Site:
     protection: tuple[str, ...] = ()  # bot walls WhatsMyName has noted
 
     def profile_for(self, username: str) -> str:
-        return self.profile_url.replace(PLACEHOLDER, quote(username, safe="@._-~"))
+        return fill(self.profile_url, username)
 
     def preferred_probes(self) -> list[Probe]:
         """Two-sided recipes first: they can tell a real page from a broken one."""
