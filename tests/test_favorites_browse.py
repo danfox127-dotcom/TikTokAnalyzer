@@ -177,7 +177,9 @@ class TestWhen:
         saved(conn, 2, years_back(3), title="Three years ago today")
         picked = years_back(1)
         page = client.get(f"/browse/when?date={picked.isoformat()}").text
-        assert "A year ago today" in page and "Three years ago today" not in page
+        # The day's own part: further down, the week's old save may be any of them.
+        day = page[:page.index("That day in other years")]
+        assert "A year ago today" in day and "Three years ago today" not in day
         assert f"{picked.day} " in page and "1 save that day" in page
         assert f'href="/search?day={picked.strftime("%m-%d")}&amp;year={picked.year}"' in page
         # The same day in other years, one tap each.
