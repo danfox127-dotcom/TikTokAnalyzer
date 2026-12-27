@@ -27,6 +27,9 @@ SITES = {s.key: s for s in [
     _site("substack.com", "https://{account}.substack.com/"),
     _site("pinterest.com", "https://www.pinterest.com/{account}/"),
     _site("youtube.com", "https://www.youtube.com/@{account}"),
+    _site("bsky.app", "https://bsky.app/profile/{account}.bsky.social"),
+    _site("linkedin.com", "https://linkedin.com/in/{account}"),
+    _site("discord.com", "https://discord.com"),
 ]}
 
 HOME_PAGE = """<html><head>
@@ -56,11 +59,24 @@ class TestLinks:
         ("https://harborcoffee.substack.com/", ("substack.com", "harborcoffee")),
         ("https://www.youtube.com/@HarborCoffee", ("youtube.com", "HarborCoffee")),
         ("https://www.instagram.com/p/C123/", None),  # a post, not a profile
+        ("https://bsky.app/profile/harbor.coffee", ("bsky.app", "harbor.coffee")),
+        ("https://bsky.app/profile/harbor.bsky.social", ("bsky.app", "harbor")),
+        ("https://www.linkedin.com/company/harbor/", ("linkedin.com", "company/harbor")),
+        ("https://www.linkedin.com/in/harbor", ("linkedin.com", "harbor")),
+        ("https://www.youtube.com/channel/UC123", ("youtube.com", "channel/UC123")),
+        ("https://www.youtube.com/user/harbor", ("youtube.com", "harbor")),
+        ("https://bsky.app/profile", None),
+        ("https://discord.com/invite/abc", None),
         ("https://unknown.test/harbor", None),
         ("/about", None),
     ])
     def test_profile_from_link(self, link, expected):
         assert profile_from_link(link, SITES) == expected
+
+    def test_a_bluesky_name_that_is_a_domain_is_asked_for_whole(self):
+        assert SITES["bsky.app"].profile_for("harbor.coffee") == "https://bsky.app/profile/harbor.coffee"
+        assert SITES["bsky.app"].probes[0].request_url("harbor.coffee") == "https://bsky.app/profile/harbor.coffee"
+        assert SITES["bsky.app"].profile_for("harbor") == "https://bsky.app/profile/harbor.bsky.social"
 
 
 class TestWebsite:
@@ -288,3 +304,17 @@ class TestRun:
         # X was checked under the handle the website lists, too.
         assert ("x.com", "harbor_coffee") in status
         assert status[("instagram.com", "harborcoffee")] == "confirmed"
+
+    @respx.mock
+    async def test_a_company_page_on_the_website_counts_without_being_asked_for(self):
+        respx.get("https://harbor.coffee").mock(return_value=httpx.Response(
+            200, text='<a href="https://www.linkedin.com/company/harbor">LinkedIn</a>'))
+        respx.get("https://dns.google/resolve").mock(side_effect=_dns_reject)
+        respx.get("https://haveibeenpwned.com/api/v3/breaches").mock(return_value=httpx.Response(200, json=[]))
+        person = respx.get(url__regex=r"https://linkedin\.com/in/.*").mock(return_value=httpx.Response(404))
+        async with httpx.AsyncClient() as client:
+            events = [e async for e in brand.run("Harbor", [], "harbor.coffee",
+                                                 {"linkedin.com": SITES["linkedin.com"]}, client)]
+        row, = events[-1][1]["rows"]
+        assert (row["status"], row["username"]) == ("confirmed", "company/harbor")
+        assert not person.called

@@ -391,7 +391,7 @@ async def run(query: str, sites: dict[str, Site], client: httpx.AsyncClient,
     seen: set[str] = set()
     for acct in linked.values():
         h = acct["username"]
-        if h and h.casefold() not in seen and not h.startswith("http"):
+        if h and h.casefold() not in seen and "/" not in h:
             seen.add(h.casefold())
             handles.append({"handle": h, "why": f"their {acct['name']} username"})
     guess = local_handle(email)

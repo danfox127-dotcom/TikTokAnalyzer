@@ -44,8 +44,14 @@ DORMANT_AFTER = timedelta(days=180)
 
 # First path segments that are never a username.
 NOT_PROFILES = {"share", "sharer", "intent", "hashtag", "watch", "explore", "search", "home",
-                "login", "signup", "p", "reel", "status", "tag", "tags", "privacy", "terms",
-                "about", "help", "embed", "plugins", "dialog", "groups", "events"}
+                "login", "signup", "sign_in", "sign_up", "p", "reel", "status", "tag", "tags", "privacy", "terms",
+                "about", "help", "embed", "plugins", "dialog", "groups", "events", "invite", "r"}
+# ...and ones that come just before it: bsky.app/profile/mozilla.org.
+BEFORE_NAME = {"profile", "in", "user", "users", "u", "c"}
+# Pages that aren't at the address the username checks ask about. They keep
+# their first part (company/mozilla), so they are never mistaken for a person
+# or channel of the same name.
+OWN_KIND = {"company", "school", "showcase", "channel"}
 
 
 # ------------------------------------------------------------------ website --
@@ -146,6 +152,11 @@ def profile_from_link(link: str, sites: dict[str, Site]) -> Optional[tuple[str, 
     # The site's own address shape didn't match (an alias, an older format):
     # fall back to the first part of the path, or the username's subdomain.
     parts = [p for p in path.split("/") if p]
+    first = parts[0].lower() if parts else ""
+    if first in BEFORE_NAME | OWN_KIND:
+        if len(parts) < 2:
+            return None
+        return key, f"{first}/{parts[1]}" if first in OWN_KIND else parts[1].lstrip("@")
     if parts and parts[0].lstrip("@").lower() not in NOT_PROFILES:
         return key, parts[0].lstrip("@")
     sub = host.split(".")[0].lower()
@@ -543,6 +554,12 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
         site = sites[linked["site"]]
         probe, why = check.choose_probe(site, health.get(site.key))
         if probe is None:
+            continue
+        if "/" in linked["username"]:  # a company page or a channel: no recipe asks about those
+            result = check.Result(site=site.key, name=site.name, url=linked["url"], status="unclear",
+                                  confidence="", reason="Footprint can't check this kind of page",
+                                  big=tiers.is_big(site.key), category=site.category)
+            yield "result", take(result, linked["username"])
             continue
         result = await check.check_one(site, probe, linked["username"], client)
         yield "result", take(result, linked["username"])

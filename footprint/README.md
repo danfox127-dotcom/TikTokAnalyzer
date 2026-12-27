@@ -221,6 +221,27 @@ credited wherever a report shows it.
 They are downloaded to your computer at run time, not copied into this
 repository. Bot-wall fingerprints are Sherlock's.
 
+## Is the "same person?" score any good?
+
+Two outside judges answer that, so the points aren't tuned by eye:
+
+```bash
+python -m tests.eval_footprint_benchmark --misses      # 60 invented pairs, no network
+python -m scripts.footprint_eval.real collect          # real organisations' accounts, once
+python -m scripts.footprint_eval.real score --misses   # the part for tuning
+python -m scripts.footprint_eval.real final            # the held-out part: once, at the end
+```
+
+The invented pairs include the hard cases: impersonators, fan pages, coworkers,
+two people with one name. For the real ones, each organisation's own website is
+the answer key. What is collected stays in `~/.footprint/eval`.
+
+## Optional settings
+
+`~/.footprint/.env` can hold a free `GITHUB_TOKEN` (GitHub then allows 5,000
+requests an hour, not 60) and `FOOTPRINT_OLLAMA_URL`, a model on your own
+computer. Nothing uses them yet, and nothing will need them.
+
 ## For developers
 
 | File | What it does |

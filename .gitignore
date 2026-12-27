@@ -35,6 +35,8 @@ Thumbs.db
 !mock-data.json
 # The Faves Chrome extension needs its manifest committed.
 !favorites/extension/manifest.json
+# Invented accounts that score footprint's matching (no real people)
+!tests/fixtures/footprint_eval.json
 # Committed golden fixtures for the engine parity harness (WP-1.1)
 !algorithmic-mirror/engine/__fixtures__/*.json
 data/*
