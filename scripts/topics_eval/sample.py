@@ -24,6 +24,7 @@ from favorites import looks
 from favorites import themes as T
 
 from . import library as L
+from . import methods as M
 
 SEED = 20261227
 PER_GROUP = 50
@@ -38,8 +39,20 @@ FROZEN = ("platform", "title", "description", "creator_name", "creator_handle", 
           "tags", "transcript", "labels", "saved_at", "imported_at", "format", "duration")
 
 
-def group_of(lib: L.Library, i: int) -> str:
-    return lib.rows[i]["platform"] if lib.stored(i) else "undefined"
+def groups_of(lib: L.Library) -> dict[int, str]:
+    """Each save's group. Undefined is what the rules leave blank by themselves:
+    a save you then filed by hand is one they missed, whatever the app shows."""
+    rules = M.Rules(M.World(lib.without_your_choices(lib.rows), ()))
+    return {i: lib.rows[i]["platform"] if rules.answer(i).topics else "undefined" for i in lib.judged()}
+
+
+def quotas(sizes: dict[str, int], per_group: int) -> dict[str, int]:
+    """How many to draw from each group: the same from all, and the places a
+    small one can't fill to the biggest, whose saves count for the most."""
+    out = {g: min(per_group, n) for g, n in sizes.items()}
+    for g in sorted(sizes, key=lambda g: -sizes[g]):
+        out[g] += min(per_group * len(sizes) - sum(out.values()), sizes[g] - out[g])
+    return out
 
 
 def _share_out(total: int, sizes: dict[str, int]) -> dict[str, int]:
@@ -57,41 +70,43 @@ def draw(lib: L.Library, seed: int = SEED, per_group: int = PER_GROUP, spare: in
     save's link, group and split. The same library and seed draw the same saves."""
     rng = random.Random(seed)
     pools: dict[str, list[int]] = defaultdict(list)
-    for i in sorted(lib.judged(), key=lambda i: lib.rows[i]["canonical_url"]):
-        pools[group_of(lib, i)].append(i)
+    group = groups_of(lib)
+    for i in sorted(group, key=lambda i: lib.rows[i]["canonical_url"]):
+        pools[group[i]].append(i)
+    quota = quotas({g: len(pools[g]) for g in GROUPS}, per_group)
     chosen: dict[str, list[int]] = {}
     for g in GROUPS:
-        want = per_group + spare
+        want = quota[g] + spare
         if g != "undefined":
             chosen[g] = rng.sample(pools[g], min(want, len(pools[g])))
             continue
-        # Undefined keeps the platforms in proportion, in the 50 and in the spares.
+        # Undefined keeps the platforms in proportion, in the drawn and in the spares.
         by = {p: [i for i in pools[g] if lib.rows[i]["platform"] == p] for p in L.PLATFORMS}
         for p in by:
             rng.shuffle(by[p])
         first: list[int] = []
-        for n in (per_group, spare):
+        for n in (quota[g], spare):
             left = {p: len(v) for p, v in by.items()}
             take = _share_out(min(n, sum(left.values())), left)
             part = [by[p].pop() for p in L.PLATFORMS for _ in range(min(take[p], len(by[p])))]
             rng.shuffle(part)
             first += part
         chosen[g] = first
-    split = _split(lib, chosen, rng, per_group)
+    split = _split(lib, chosen, rng, quota)
     entry = (lambda i, g: {"url": lib.rows[i]["canonical_url"], "group": g, "split": split[i]})
     return {
         "seed": seed, "sizes": {g: len(pools[g]) for g in GROUPS},
-        "picked": [entry(i, g) for g in GROUPS for i in chosen[g][:per_group]],
-        "spares": [entry(i, g) for g in GROUPS for i in chosen[g][per_group:]],
+        "picked": [entry(i, g) for g in GROUPS for i in chosen[g][:quota[g]]],
+        "spares": [entry(i, g) for g in GROUPS for i in chosen[g][quota[g]:]],
     }
 
 
-def _split(lib, chosen, rng, per_group) -> dict[int, str]:
+def _split(lib, chosen, rng, quota) -> dict[int, str]:
     """tune or held-out, a creator's saves always together: a method that has
     seen one of someone's saves has a head start on the next."""
     group = {i: g for g, ids in chosen.items() for i in ids}
-    main = {i for ids in chosen.values() for i in ids[:per_group]}
-    want = {g: round(TUNE_SHARE * min(per_group, len(ids))) for g, ids in chosen.items()}
+    main = {i for g, ids in chosen.items() for i in ids[:quota[g]]}
+    want = {g: round(TUNE_SHARE * quota[g]) for g in chosen}
     clans: dict[str, list[int]] = defaultdict(list)
     for i in sorted(group):
         clans[lib.creator(i) or f"nobody:{i}"].append(i)

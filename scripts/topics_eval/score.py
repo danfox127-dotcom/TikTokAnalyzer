@@ -1,10 +1,13 @@
 """Score the methods against the golden set, once.
 
     python -m scripts.topics_eval.score look  LIBRARY                       # needs no answers
+    python -m scripts.topics_eval.score early LIBRARY OUT_DIR MODEL         # after the draw
     python -m scripts.topics_eval.score tune  LIBRARY EVAL.json MODEL OUT_DIR
     python -m scripts.topics_eval.score final LIBRARY EVAL.json MODEL OUT_DIR
 
 ``look`` measures what can be measured without knowing the right answers.
+``early`` tries the methods on saves you had already filed by hand and that
+weren't drawn. It decides nothing: you filed those because the rules hadn't.
 ``tune`` picks each method's settings on the tuning saves and writes them down.
 ``final`` scores the held-out saves with those settings, and refuses to do it
 twice: a test you can retake until you pass is not a test.
@@ -27,7 +30,7 @@ from favorites.blurb import clean_caption
 
 from . import library as L
 from . import methods as M
-from .sample import group_of, read_locked
+from .sample import groups_of, read_locked
 
 DRAWS = 10_000
 MUST_LEAD_IN = 0.90
@@ -91,53 +94,104 @@ def gate(base: dict, new: dict, sure: dict, p95_ms: float, all_explained: bool) 
 
 # --- what needs no answers ---------------------------------------------------
 
-_ENGLISH = frozenset("the and you this that with for are was have not but they what when how your from just".split())
+_ENGLISH = frozenset("the and you this that with for are was have not but they what when how your from just is it to of in my on we so "
+                     "be at do if all can i a".split())
+#: The small words of Spanish, Portuguese, French, German, Italian and Dutch.
+_ELSEWHERE = frozenset("el la los las que de y una con para por es su lo como pero esta este del se mi os em um uma com não seu mais mas "
+                       "le les des et un une avec pour est pas cette ce du je vous sur dans der die das und ist nicht mit für ein eine auf "
+                       "von zu il gli che di più questo questa het een van ik dat niet voor en".split())
 
 
 def looks_english(text: str) -> bool | None:
-    """A rough guess, or None where there is too little to tell."""
-    words = re.findall(r"[^\W\d_]+", clean_caption(text).lower())
-    if len(words) < 6:
+    """A rough guess from the small words, or None where there is too little to
+    tell. Hashtags, names and titles have none, in any language."""
+    words = re.findall(r"[^\W\d_]+", re.sub(r"[#@]\S+", " ", clean_caption(text)).lower())
+    if len(words) < 4:
         return None
-    return bool(_ENGLISH & set(words)) and sum(w.isascii() for w in words) > len(words) / 2
+    if sum(ord(w[0]) > 0x24F for w in words) > len(words) / 3:       # past the Latin letters
+        return False
+    here, there = sum(w in _ENGLISH for w in words), sum(w in _ELSEWHERE for w in words)
+    if there >= 2 and there > here:
+        return False
+    return True if here else None
 
 
 def look(lib: L.Library) -> dict:
-    world, judged = M.World(lib, ()), lib.judged()
-    blank = [i for i in judged if not lib.stored(i)]
-    text = {i: M.words_of(lib.rows[i], lib.filed.get(i, ())) for i in judged}
-    kinds = Counter("nothing written at all" if not text[i] else
-                    "too few words to place" if len(re.findall(r"\w{2,}", text[i])) < M.Nearest.MIN_WORDS else
+    """The rules by themselves, with everything you filed by hand hidden: what
+    the app shows is their work and yours together."""
+    group, judged = groups_of(lib), lib.judged()
+    world = M.World(lib.without_your_choices(lib.rows), ())
+    blank = [i for i in judged if group[i] == "undefined"]
+    yours = [i for i in judged if i in lib.rules.item_add or i in lib.rules.item_remove]
+    size = {i: len(re.findall(r"\w{2,}", M.words_of(lib.rows[i], lib.filed.get(i, ())))) for i in judged}
+    kinds = Counter("nothing written at all" if not size[i] else
+                    "too few words to place" if size[i] < M.Nearest.MIN_WORDS else
                     "mentions several subjects, none clearly" if world.evidence(i) else
                     "has words, none in the word list" for i in blank)
-    help_ = Counter(min(3, sum(bool(world.alone[j]) for j in world.others(i))) for i in blank)
+    known = {i: sum(bool(world.alone[j]) for j in world.others(i)) for i in blank}
     # A creator's other saves, asked about a save whose topic is certain.
     ask = [(i, [world.alone[j] for j in world.others(i) if world.alone[j]]) for i in judged if i in world.sure]
     asked = [(world.sure[i], Counter(t for ts in o for t in ts).most_common(1)[0][0], len(o)) for i, o in ask if o]
     by_n = defaultdict(list)
     for real, guess, n in asked:
         by_n[min(n, 5)].append(real == guess)
-    months = defaultdict(list)
+    month = lambda i: (lib.rows[i].get("saved_at") or "")[:7]
+    months, platforms = defaultdict(list), defaultdict(list)
     for i in judged:
-        months[(lib.rows[i].get("saved_at") or "")[:7]].append(not lib.stored(i))
+        months[month(i)].append(group[i] == "undefined")
+        platforms[lib.rows[i]["platform"]].append(i)
+    rules = M.Rules(world)
     tongues = [e for e in (looks_english(f"{lib.rows[i]['title'] or ''} {lib.rows[i]['description'] or ''}") for i in judged)
                if e is not None]
+    share = lambda xs: round(float(np.mean(xs)), 4) if len(xs) else None
     return {
-        "saves": len(judged), "left_out": len(lib.rows) - len(judged),
+        "saves": len(judged), "left_out": dict(Counter(r.get("resolve_status", "ok") if r["platform"] in L.PLATFORMS
+                                                       else "another platform" for i, r in lib.rows.items() if i not in group)),
+        "no_details": dict(sorted(Counter(month(i) for i, r in lib.rows.items() if r.get("resolve_status") == "pending").items())),
         "rules": {"copy": lib.meta.get("themes_version"), "code": T.VERSION, **faithful(lib)},
-        "groups": Counter(group_of(lib, i) for i in judged),
-        "undefined": len(blank) / max(1, len(judged)),
-        "undefined_by_platform": {p: sum(lib.rows[i]["platform"] == p for i in blank) /
-                                  max(1, sum(lib.rows[i]["platform"] == p for i in judged)) for p in L.PLATFORMS},
+        "groups": Counter(group.values()),
+        "undefined": {"in_the_app": sum(not lib.stored(i) for i in judged) / max(1, len(judged)),
+                      "rules_alone": len(blank) / max(1, len(judged))},
+        "filed_by_hand": {"saves": len(yours), "the_rules_left_blank": sum(group[i] == "undefined" for i in yours)},
+        "hunches": sum(a.hunch and bool(a.topics) for a in map(rules.answer, judged)),
+        "by_platform": {p: {"saves": len(ids), "undefined": share([group[i] == "undefined" for i in ids]),
+                            "with_platform_labels": share([bool(lib.rows[i].get("labels")) for i in ids])}
+                        for p, ids in sorted(platforms.items())},
         "why_undefined": dict(kinds.most_common()),
-        "undefined_whose_creator_has_other_topics": {f"{n}+" if n == 3 else str(n): help_[n] for n in range(4)},
-        "creator_predicts_main_topic": {f"{n}+" if n == 5 else str(n): [round(float(np.mean(v)), 3), len(v)]
-                                        for n, v in sorted(by_n.items())},
-        "undefined_by_month": {m: [round(float(np.mean(v)), 3), len(v)] for m, v in sorted(months.items()) if len(v) >= 10},
+        # The most the creator and the words could fill, if they were never wrong.
+        "within_reach": {"blank": len(blank), "of_the_creator": sum(n > 0 for n in known.values()),
+                         "of_the_words": sum(size[i] >= M.Nearest.MIN_WORDS for i in blank)},
+        "creator_predicts_main_topic": {f"{n}+" if n == 5 else str(n): [share(v), len(v)] for n, v in sorted(by_n.items())},
+        "undefined_by_month": {m: [share(v), len(v)] for m, v in sorted(months.items()) if len(v) >= 10},
         "captions_not_english": 1 - sum(tongues) / max(1, len(tongues)),
-        "with_platform_labels": sum(bool(lib.rows[i].get("labels")) for i in judged) / max(1, len(judged)),
-        "your_own_choices": len(set(lib.rules.item_add) | set(lib.rules.item_remove)),
     }
+
+
+def early(lib: L.Library, plan: dict, embedders: list) -> dict:
+    """How often each method, untuned, gives a topic you gave: on the saves you
+    filed by hand, less any drawn for the test. Totals only, and all of your
+    choices hidden from every method."""
+    drawn = {lib.by_url[e["url"]] for e in plan["picked"] + plan["spares"]}
+    group = groups_of(lib)
+    yours = {i: set(lib.rules.item_add[i]) for i in group if lib.rules.item_add.get(i) and i not in drawn}
+    world = M.World(lib.without_your_choices(lib.rows), {*yours, *drawn})
+    rules, creator = M.Rules(world), M.Creator(world)
+    nearest = [M.Nearest(world, e) for e in embedders]
+    methods = [rules, creator, *nearest, *(M.Together(rules, creator, n) for n in nearest)]
+    parts = {"the_rules_left_blank": [i for i in yours if group[i] == "undefined"],
+             "the_rules_filed": [i for i in yours if group[i] != "undefined"]}
+    out: dict = {"saves": {k: len(ids) for k, ids in parts.items()}}
+    share = lambda xs: round(float(np.mean(xs)), 3) if xs else None
+    for part, ids in parts.items():
+        out[part] = {}
+        for m in methods:
+            got = {i: set(m.answer(i).topics) for i in ids}
+            out[part][m.name] = {"gave_a_topic": share([bool(got[i]) for i in ids]),
+                                 "gave_one_of_yours": share([bool(got[i] & yours[i]) for i in ids])}
+            if isinstance(m, M.Nearest):            # with no "not close enough" to hold it back
+                best = {i: m.scores(i)[:1] for i in ids}
+                out[part][m.name]["best_guess_is_one_of_yours"] = share([bool(b) and b[0][0] in yours[i] for i, b in best.items()])
+    return out
 
 
 def faithful(lib: L.Library) -> dict:
@@ -295,13 +349,18 @@ def _together(a: M.Answer, b: M.Answer, c: list[str], overrule: bool) -> list[st
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("step", choices=("look", "tune", "final"))
+    ap.add_argument("step", choices=("look", "early", "tune", "final"))
     ap.add_argument("library")
-    ap.add_argument("rest", nargs="*", help="EVAL.json MODEL OUT_DIR")
+    ap.add_argument("rest", nargs="*", help="EVAL.json MODEL OUT_DIR (early: OUT_DIR MODEL)")
     args = ap.parse_args(argv)
     lib = L.load(args.library)
     if args.step == "look":
         print(json.dumps(look(lib), indent=2, ensure_ascii=False))
+        return 0
+    if args.step == "early":
+        plan = json.loads((Path(args.rest[0]) / "plan.json").read_text(encoding="utf-8"))
+        texts = [M.words_of(lib.rows[i], lib.filed.get(i, ())) for i in lib.judged()]
+        print(json.dumps(early(lib, plan, [M.MiniLM(args.rest[1]), M.WordCounts(texts)]), indent=2, ensure_ascii=False))
         return 0
     golden, out = read_locked(args.rest[0]), Path(args.rest[2])
     started = time.perf_counter()

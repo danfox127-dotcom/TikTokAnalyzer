@@ -62,6 +62,12 @@ def golden(drawn):
     return S.lock(lib, plan, judged(plan, truth), judged(plan, truth))
 
 
+def filed_by_hand(lib, choices):
+    """The same library after you gave some saves a topic yourself."""
+    rows = {i: {**r, "themes": json.dumps([choices[i]])} if i in choices else r for i, r in lib.rows.items()}
+    return L.Library(rows, lib.filed, T.Rules(item_add={i: {t} for i, t in choices.items()}), lib.meta)
+
+
 class TestTheDraw:
     def test_equal_groups_the_same_every_time(self, drawn):
         lib, _, plan = drawn
@@ -82,6 +88,27 @@ class TestTheDraw:
         lib, _ = made_up(60)
         plan = S.draw(lib)
         assert len(plan["picked"]) == 60 and not plan["spares"]
+
+    def test_a_small_groups_empty_places_go_to_the_biggest(self):
+        lib, _ = made_up()
+        for i in [i for i, r in lib.rows.items() if r["platform"] == "youtube"][8:]:
+            lib.rows[i]["platform"] = "tiktok"
+        plan = S.draw(lib, per_group=20, spare=4)
+        got = {g: sum(e["group"] == g for e in plan["picked"]) for g in S.GROUPS}
+        few = plan["sizes"]["youtube"]
+        assert 0 < few <= 8 and got == {"tiktok": 40 - few, "instagram": 20, "youtube": few, "undefined": 20}
+        assert len({e["url"] for e in plan["picked"] + plan["spares"]}) == len(plan["picked"] + plan["spares"])
+        sides = {}
+        for e in plan["picked"] + plan["spares"]:
+            sides.setdefault(lib.creator(lib.by_url[e["url"]]), set()).add(e["split"])
+        assert all(len(x) == 1 for x in sides.values())
+
+    def test_undefined_is_what_the_rules_leave_blank_not_what_you_then_filed(self, drawn):
+        lib, _, plan = drawn
+        blank = next(lib.by_url[e["url"]] for e in plan["picked"] if e["group"] == "undefined")
+        yours = filed_by_hand(lib, {blank: "Travel"})
+        assert yours.stored(blank) == ["Travel"]
+        assert S.groups_of(yours) == S.groups_of(lib) and S.groups_of(yours)[blank] == "undefined"
 
 
 class TestThePage:
@@ -257,3 +284,60 @@ class TestTheContest:
         assert got["saves"] == 400 and sum(got["groups"].values()) == 400
         assert sum(got["why_undefined"].values()) == got["groups"]["undefined"]
         assert got["creator_predicts_main_topic"]
+
+    def test_your_own_filing_does_not_flatter_the_rules(self, drawn):
+        lib, _, _ = drawn
+        blank = [i for i, g in S.groups_of(lib).items() if g == "undefined"]
+        got = X.look(filed_by_hand(lib, {i: "Travel" for i in blank[:10]}))
+        assert got["undefined"]["rules_alone"] == pytest.approx(len(blank) / 400)
+        assert got["undefined"]["in_the_app"] == pytest.approx((len(blank) - 10) / 400)
+        assert got["filed_by_hand"] == {"saves": 10, "the_rules_left_blank": 10}
+        assert got["within_reach"]["blank"] == len(blank)
+
+    def test_saves_with_no_details_are_counted_by_month(self, drawn):
+        rows = {i: dict(r) for i, r in drawn[0].rows.items()}
+        for i in (3, 15):                                   # both saved in April
+            rows[i]["resolve_status"] = "pending"
+        got = X.look(L.Library(rows))
+        assert got["saves"] == 398 and got["no_details"] == {"2026-04": 2}
+
+    @pytest.mark.parametrize("text,english", [
+        ("this is how you teach a puppy to sit and stay", True),
+        ("Trying an IPA @someone #beer #fyp #craftbeer #brewery #hops #ale", None),
+        ("bombastic side eye #dogs #fyp #pets #husky #puppy #funny", None),
+        ("esta es la mejor receta de pan para hacer en casa", False),
+        ("Любовь онлайн и ещё много разных историй о жизни", False),
+        ("Trattoria Da Enzo Trastevere Roma pasta carbonara", None),
+    ])
+    def test_hashtags_and_names_are_not_a_foreign_language(self, text, english):
+        assert X.looks_english(text) is english
+
+
+class TestTheEarlyRead:
+    def test_it_asks_only_about_saves_you_filed_that_were_not_drawn(self, drawn):
+        lib, truth, plan = drawn
+        out = {lib.by_url[e["url"]] for e in plan["picked"] + plan["spares"]}
+        groups = S.groups_of(lib)
+        free = [i for i in groups if i not in out and groups[i] == "undefined"][:12]
+        assert len(free) == 12
+        yours = filed_by_hand(lib, {i: truth[lib.rows[i]["canonical_url"]] for i in [*free, *out]})
+        got = X.early(yours, plan, [])
+        assert got["saves"] == {"the_rules_left_blank": 12, "the_rules_filed": 0}
+        # A was blank on every one: seeing your choices would have filled them.
+        assert got["the_rules_left_blank"]["A"]["gave_one_of_yours"] == 0
+        assert got["the_rules_left_blank"]["B"]["gave_one_of_yours"] > 0.5
+
+    def test_it_learns_from_none_of_the_saves_it_asks_about(self, drawn, monkeypatch):
+        lib, truth, plan = drawn
+        out = {lib.by_url[e["url"]] for e in plan["picked"] + plan["spares"]}
+        free = [i for i in lib.rows if i not in out][:30]
+        yours = filed_by_hand(lib, {i: truth[lib.rows[i]["canonical_url"]] for i in free})
+        seen, real = [], M.Nearest.__init__
+        def spy(self, *a, **k):
+            real(self, *a, **k)
+            seen.append(set(self.known))
+        monkeypatch.setattr(M.Nearest, "__init__", spy)
+        got = X.early(yours, plan, [M.WordCounts([M.words_of(r) for r in lib.rows.values()])])
+        assert seen and all(k and not k & (set(free) | out) for k in seen)
+        assert "https://" not in json.dumps(got)            # totals only
+        assert 0 <= got["the_rules_filed"]["C (word counts)"]["best_guess_is_one_of_yours"] <= 1

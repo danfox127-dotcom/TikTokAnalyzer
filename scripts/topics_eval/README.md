@@ -24,6 +24,10 @@ python -m scripts.topics_eval.score  look  faves-slim.json
 # Draw the 200 and make the page to judge them on (label.html)
 python -m scripts.topics_eval.sample draw  faves-slim.json OUT
 
+# An early read: how the methods do on saves you'd already filed by hand
+# (never the drawn ones). A hint, not a verdict.
+python -m scripts.topics_eval.score  early faves-slim.json OUT MODEL
+
 # Two judges: a page of only their disagreements (settle.html), then the lock
 python -m scripts.topics_eval.sample again faves-slim.json OUT you.json other.json
 python -m scripts.topics_eval.sample lock  faves-slim.json OUT you.json other.json settled.json
@@ -39,8 +43,12 @@ python -m scripts.topics_eval.score  final faves-slim.json OUT/eval_themes.json 
 ## What makes it fair
 
 - **Equal groups, weighed back.** 50 saves each from TikTok, Instagram and
-  YouTube that have a topic, and 50 Undefined. Each counts for as many saves as
-  it stands for, so the scores describe the library, not the sample.
+  YouTube that the rules give a topic, and 50 they leave Undefined. A group
+  with fewer gives all it has, and the biggest group fills the empty places.
+  Each save counts for as many as it stands for, so the scores describe the
+  library, not the sample.
+- **Your own filing doesn't flatter the rules.** Undefined means blank with your
+  one-off choices hidden: a save you filed by hand is one the rules missed.
 - **Judged blind.** The page never shows, or hints at, where the app has a save.
 - **60 to tune on, 140 held out**, a creator's saves always on the same side.
 - **No answers leak.** Your own topic choices for the test saves are hidden from
@@ -59,7 +67,7 @@ python -m scripts.topics_eval.score  final faves-slim.json OUT/eval_themes.json 
 
 A method wins only by beating the rules on all four, with its F1 ahead in at
 least 90% of 10,000 re-draws, under 50 ms for 95% of saves, and a reason in
-words for every topic. With 140 saves each score is good to about ±7 points:
+words for every topic. With 140 saves each score is good to about ±8 points:
 enough to see a big improvement, not a small one.
 
 ## The methods
