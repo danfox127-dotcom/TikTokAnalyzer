@@ -13,3 +13,11 @@ Pillow
 # Works out what a phone number says about itself (country, line type...),
 # offline. Remove it and phone lookups just say they're unavailable.
 phonenumbers
+
+# Read more from a profile page: its structured data, and the way some 150
+# sites embed a profile. Remove either and Footprint just learns a little less.
+extruct
+socid-extractor
+
+# Matches photos that were cropped or framed. Optional too.
+ImageHash

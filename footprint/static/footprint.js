@@ -94,6 +94,25 @@
     very_likely: 'Very likely the same', possibly: 'Possibly the same', no_evidence: 'No evidence'
   };
 
+  /* What else the profile says, folded away; every line names its source. */
+  function moreAbout(p) {
+    var src = p.sources || {}, meta = p.schema_meta || {}, rows = [];
+    function add(label, value, source) { if (value) rows.push([label, value, source]); }
+    (p.verified_proofs || []).forEach(function (v) { add('Proven link', v.target, v.source); });
+    (p.emails || []).forEach(function (e) { add('Email', e, src['email ' + e] || src.emails); });
+    add('Works as', meta.job_title, src.job_title);
+    add('Part of', (p.orgs || []).join(', '), src.orgs);
+    add('Studied at', meta.alumni_of, src.alumni_of);
+    add('Topics', (p.topics || []).join(', '), src.topics);
+    add('Repositories', meta.repositories, src.repositories);
+    if (!rows.length) return null;
+    return el('details', { class: 'more-about' }, [el('summary', { text: 'More from this profile' }), el('dl', {},
+      rows.map(function (row) {
+        return el('div', {}, [el('dt', { text: row[0] }),
+          el('dd', {}, [el('span', { text: row[1] }), row[2] ? el('span', { class: 'src', text: row[0] === 'Proven link' ? row[2] : 'from ' + row[2] }) : null])]);
+      }))]);
+  }
+
   /* A found account's public details, drawn into its .who slot. */
   function drawWho(who, p) {
     who.textContent = '';
@@ -108,7 +127,8 @@
     who.appendChild(el('div', {}, [
       p.display_name ? el('div', { class: 'dn', text: p.display_name }) : null,
       p.bio ? el('div', { class: 'bio', text: p.bio }) : null,
-      facts
+      facts,
+      moreAbout(p)
     ]));
   }
 
@@ -412,7 +432,8 @@
             el('div', {}, [
               el('a', { href: safeHref(row.url), target: '_blank', rel: 'noopener', text: '@' + row.username }),
               p.display_name ? el('div', { class: 'bio', text: p.display_name }) : null,
-              p.location ? el('div', { class: 'bio', text: '📍 ' + p.location }) : null
+              p.location ? el('div', { class: 'bio', text: '📍 ' + p.location }) : null,
+              moreAbout(p)
             ])
           ])]),
           el('td', {}, [el('span', { class: 'pill ' + row.status, text: row.label })]),

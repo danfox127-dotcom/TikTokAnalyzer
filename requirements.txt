@@ -5,6 +5,9 @@ python-multipart
 jinja2                  # server-rendered templates in favorites/ and footprint/
 Pillow                  # footprint/ compares profile photos
 phonenumbers            # footprint/ reads phone numbers, offline
+extruct                 # footprint/ reads a page's structured data
+socid-extractor         # footprint/ reads profiles embedded in pages
+ImageHash               # footprint/ matches cropped photos
 httpx
 psycopg[binary]>=3.2    # favorites/ keeps its library in Postgres when DATABASE_URL is set
 pytest
