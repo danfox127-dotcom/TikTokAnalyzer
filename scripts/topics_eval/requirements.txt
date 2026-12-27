@@ -1,0 +1,4 @@
+# For the benchmark only: the app needs none of these. Python 3.11 or newer.
+numpy
+onnxruntime
+tokenizers>=1.0
