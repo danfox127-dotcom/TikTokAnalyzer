@@ -30,7 +30,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import brand, check, health, lookup, manifest, match, store, tiers
+from . import brand, check, health, lookup, manifest, match, pagedata, store, tiers
 from . import phone as phone_mod
 from . import profile as profile_mod
 from .timezone import hint as time_hint
@@ -70,6 +70,8 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                 st.sites, st.load_error = {}, str(exc)
         if st.sites and auto_health:
             st.daily.start(st.sites, st.conn, st.client)
+        if auto_health:  # the real app, not a test
+            pagedata.off_the_loop_later(pagedata.warm_up)
         try:
             yield
         finally:

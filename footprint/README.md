@@ -79,6 +79,15 @@ the profile is marked as hidden and left at that.
 - GitHub, Bluesky, Mastodon and Reddit run open endpoints. These give a name, a
   bio, a photo, links, and recent post times. GitHub and Mastodon can also
   give a **self-reported location**.
+- GitHub also gives languages and project topics, organisations, and any email
+  address the owner put on their profile or in the public PGP key they uploaded.
+- Keybase gives the accounts its owner has **proven** are theirs, Hacker News a
+  bio and post times, and YouTube's own feed when the latest videos went up.
+- Any Mastodon-style server is asked, not just the big ones.
+- A page's **structured data** can add a job, an employer or a school, but only
+  where it describes this account and not the platform.
+- Email addresses are shown only where the owner published them, each with its
+  source. One that a page carries without showing it is left alone.
 - GitLab now gives only a name and a photo to anonymous visitors.
 - TikTok includes the profile in its own page.
 - Everything else falls back to the page's preview tags: name, description and
@@ -240,7 +249,7 @@ the answer key. What is collected stays in `~/.footprint/eval`.
 
 `~/.footprint/.env` can hold a free `GITHUB_TOKEN` (GitHub then allows 5,000
 requests an hour, not 60) and `FOOTPRINT_OLLAMA_URL`, a model on your own
-computer. Nothing uses them yet, and nothing will need them.
+computer (nothing uses that one yet). Neither is ever needed.
 
 ## For developers
 
@@ -248,10 +257,13 @@ computer. Nothing uses them yet, and nothing will need them.
 |---|---|
 | `manifest.py` | Downloads and merges the two lists into one `Site` per domain, each with every `Probe` (recipe) known for it |
 | `tiers.py` | The big platforms, in order |
+| `profile.py` | What each platform's profile says, with the source of every field |
+| `pagedata.py` | Structured data and embedded profiles in a page already downloaded |
+| `gpg.py` | The names and addresses in a public PGP key |
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
 | `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports |
 | `health.py` | The daily self-test |
-| `profile.py`, `match.py`, `timezone.py` | Profile details, the same-person score, the time-zone hint |
+| `match.py`, `timezone.py` | The same-person score, the time-zone hint |
 | `brand.py` | The brand report |
 | `lookup.py` | Email lookup: Gravatar, GitHub, WebFinger, then profiles and scores |
 | `mailcheck.py` | Can email from a domain be faked? MX, SPF and DMARC via public DNS |

@@ -205,3 +205,12 @@ These win where they differ from the sections above.
 - **One account per site** is all a search can hold today. Accounts must be keyed by site *and* username before Phase 2 adds a second handle.
 - **Terms of service.** No logins, no working around blocks, no password-reset or sign-up probing. Some sites restrict automated reading even of public pages, so "100% compliant" isn't claimed.
 - One pull request per phase.
+
+### Found while building Phase 1
+
+- **Cropped photos.** The ImageHash package's own rule for `crop_resistant_hash` called 25 of 435 pairs of different (drawn) pictures a match. Requiring the closest part to be within 8 bits gave none, and still matched 28 of 30 framed copies but only 5 of 30 cropped ones. `phash` matched no framed or cropped copy within 14 bits. Phase 4 should use 8 bits and expect to miss most crops. Footprint runs it at half size, five times faster, with 1 of 300 different pairs matching at 8 bits.
+- **socid-extractor** sends the username to a third party (`appsmail.ru`, over plain http) when it reads a My.Mail.ru page. Footprint switches that off.
+- **Speed.** Several threads of heavy work starved the live results (a search went from 8 to 22 seconds). One worker does it all now, and searches take as long as before. Later phases should use it too (`pagedata.off_the_loop`).
+- **YouTube.** socid-extractor also lists the links in video descriptions, sponsors included, so only the channel's own links are kept.
+- **Structured data** often describes the platform rather than the person, so only the page's main subject is read. `mailto:` links on platform pages are ignored for the same reason.
+- **Email addresses** that a page carries in its data without showing them are not collected: their owner didn't publish them.

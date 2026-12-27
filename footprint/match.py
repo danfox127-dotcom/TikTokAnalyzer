@@ -42,7 +42,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import tiers
+from . import pagedata, tiers
 from .manifest import ALIASES, USER_AGENT
 from .profile import Profile
 
@@ -173,6 +173,28 @@ def dhash(image_bytes: bytes) -> Optional[str]:
     return f"{bits:016x}"
 
 
+def photo_hashes(image_bytes: bytes) -> dict[str, str]:
+    """Fingerprints that survive more than :func:`dhash` does: ``phash`` (what the
+    picture looks like overall) and ``crop`` (its parts, so a crop still matches).
+    Needs the ImageHash package; without it only ``dhash`` is kept."""
+    plain = dhash(image_bytes)
+    if plain is None:
+        return {}  # blank: it would "match" everything
+    out = {"dhash": plain}
+    try:
+        import imagehash
+        from PIL import Image
+    except ImportError:
+        return out
+    with Image.open(io.BytesIO(image_bytes)) as img:
+        img = img.convert("RGB")
+        img.thumbnail((400, 400))
+        out["phash"] = str(imagehash.phash(img))
+        out["crop"] = str(imagehash.crop_resistant_hash(
+            img, segmentation_image_size=150, min_segment_size=125))  # five times faster than its default
+    return out
+
+
 def thumbnail(image_bytes: bytes, size: int = 96) -> Optional[str]:
     """A small JPEG of the picture as a data: address, so reports need no outside requests."""
     from PIL import Image
@@ -198,7 +220,9 @@ async def fingerprint(profile: Profile, client: httpx.AsyncClient) -> None:
                                 headers={"User-Agent": USER_AGENT})
         if resp.status_code != 200 or len(resp.content) > MAX_PHOTO_BYTES:
             return
-        profile.photo_hash = dhash(resp.content)
+        # Off the event loop: it takes a moment, and results are streaming.
+        profile.photo_hashes = await pagedata.off_the_loop(photo_hashes, resp.content)
+        profile.photo_hash = profile.photo_hashes.get("dhash")
         profile.photo_thumb = thumbnail(resp.content)
     except ImportError:
         profile.sources.setdefault("photo", "not compared: Pillow is not installed")
