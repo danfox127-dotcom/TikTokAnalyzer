@@ -65,15 +65,17 @@ def _share_out(total: int, sizes: dict[str, int]) -> dict[str, int]:
     return out
 
 
-def draw(lib: L.Library, seed: int = SEED, per_group: int = PER_GROUP, spare: int = SPARE_PER_GROUP) -> dict:
+def draw(lib: L.Library, seed: int = SEED, per_group: int = PER_GROUP, spare: int = SPARE_PER_GROUP,
+         group: dict[int, str] | None = None, quota_of=None) -> dict:
     """{"picked": [...], "spares": [...], "sizes": {...}}: each entry says the
     save's link, group and split. The same library and seed draw the same saves."""
     rng = random.Random(seed)
     pools: dict[str, list[int]] = defaultdict(list)
-    group = groups_of(lib)
+    group = groups_of(lib) if group is None else group
     for i in sorted(group, key=lambda i: lib.rows[i]["canonical_url"]):
         pools[group[i]].append(i)
-    quota = quotas({g: len(pools[g]) for g in GROUPS}, per_group)
+    sizes = {g: len(pools[g]) for g in GROUPS}
+    quota = quota_of(sizes) if quota_of else quotas(sizes, per_group)
     chosen: dict[str, list[int]] = {}
     for g in GROUPS:
         want = quota[g] + spare

@@ -171,7 +171,7 @@ class TestRefiling:
     def test_every_change_to_the_rules_moves_the_generation_on(self):
         # Changed the words or the rules? Add one to GENERATION and put the new
         # VERSION here: an older Faves then can't undo the newer one's work.
-        assert (themes.GENERATION, themes.VERSION) == (10, "cb3a7201b010")
+        assert (themes.GENERATION, themes.VERSION) == (11, "a1ea690d91ee")
 
 
 class TestThePage:
@@ -196,7 +196,19 @@ class TestThePage:
 class TestAfterTheFirstRefiling:
     """What the first run over the real library showed (#81's "What changed")."""
 
-    def test_the_new_york_times_is_news_not_new_york(self):
+    def test_how_to_gives_way_to_any_subject(self):
+        assert about(["drawingtutorial"], "Learn to draw heads") == ["Art & design"]
+        assert about(["learnontiktok"], "Learning something new") == ["How-to & learning"]
+
+    def test_how_to_stays_where_you_put_it(self):
+        taught = themes.Rules(tags={"drawingtutorial": {"How-to & learning"}})
+        kept = themes.themes_for(["drawingtutorial", "art"], ["My sketch"], rules=taught)
+        assert set(kept) == {"How-to & learning", "Art & design"}
+
+    def test_the_new_york_times_is_no_subject(self):
+        assert themes.themes_for(["fyp"], ["A new song out today"], creator="nytimes") == ["Music"]
+
+    def test_the_new_york_times_is_not_new_york(self):
         credit = ("Locals in Little Tokyo are conflicted as they clean up after the protests."
                   " Video by Mimi Dwyer/The New York Times")
         assert about([], credit) == ["News & politics"]
@@ -207,9 +219,9 @@ class TestAfterTheFirstRefiling:
          ["New York", "Travel"]),
         (["greek", "nyc", "foodie"], "Kiki's in Chinatown, their shrimp pasta is also great",
          ["Food & cooking", "New York"]),
-        (["foodhack", "foodhacks", "lifehack"], "$3 @Chipotle", ["Food & cooking", "How-to & learning"]),
+        (["foodhack", "foodhacks", "lifehack"], "$3 @Chipotle", ["Food & cooking"]),
         (["movies", "funfacts", "tipsandtricks"], "Did you know this secret!?",
-         ["How-to & learning", "Film & TV"]),
+         ["Film & TV"]),
     ])
     def test_a_pile_of_hashtags_doesnt_drown_a_second_topic(self, tags, text, want):
         assert about(tags, text) == want

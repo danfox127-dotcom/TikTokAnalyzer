@@ -112,7 +112,7 @@ THEMES: dict[str, str] = {
     "History": """history historical ancient archaeology museum medieval holocaust wwii ww2""",
     "News & politics": """news politics political election government policy localgov
         council vote voting congress senate president protest democracy journalism
-        homeless leftist nytimes""",
+        homeless leftist""",
     "Cities & urbanism": """urbanism urbanplanning transit architecture housing zoning
         bike bikes cycling #trains #train subway streetscape walkable nycsubway #city #cities""",
     "New York": """nyc newyork newyorkcity brooklyn bronx harlem statenisland #manhattan
@@ -145,6 +145,8 @@ _WORD = re.compile(r"[a-z0-9]+")
 #: Subjects written as two words in a sentence and as one in a hashtag: a
 #: caption saying "New York" or "mental health" reads as the word the
 #: vocabulary knows. The longer phrase comes first ("new york city").
+#: "New York Times" is there so that it isn't read as New York; the paper
+#: covers everything, so its name is no subject of its own.
 PHRASES: dict[str, str] = {
     "new york times": "nytimes", "new york city": "newyorkcity", "new york": "newyork",
     "mental health": "mentalhealth", "graphic design": "graphicdesign",
@@ -279,7 +281,6 @@ EVERYDAY = frozenset({
     "job", "money", "business", "car", "truck", "trip", "book", "cook", "artist",
     "sketch", "fact", "tip", "band", "plant", "kid", "mother", "father", "daughter",
     "internet", "privacy", "corporate", "saving", "sauce", "episode", "interior",
-    "nytime",
 })
 
 
@@ -379,7 +380,7 @@ _MATCHING = 5
 #: suite holds it to VERSION, so a change can't ship without it. A library
 #: filed by a higher generation is never refiled by a lower one: an older
 #: Faves still running somewhere doesn't undo a newer one's work.
-GENERATION = 10
+GENERATION = 11
 
 
 @lru_cache(maxsize=4096)
@@ -474,6 +475,10 @@ MAX_THEMES = 3
 #: twelve. A second theme is measured against this much at most, so a save
 #: with ten #nyc tags can still be about food.
 CERTAIN = 4
+#: A way of telling, more than a subject: a drawing tutorial is about drawing.
+#: It is only a save's topic when nothing else is, or when you said so.
+LAST = "How-to & learning"
+_YOURS = frozenset({"you", "creator rule", "taught"})
 #: Captions that brush past this many subjects once each say nothing sure
 #: about any of them: "on the radio talking about surfing and his new song".
 SCATTERED = 3
@@ -609,7 +614,8 @@ def weigh(
                         add(theme, "keyword", SAID_AS.get(word, word))
         for place in labels.get("places") or ():
             for theme in {t for w in _WORD.findall(_glue(str(place))) for t in ANYWHERE.get(_norm(w), ())}:
-                add(theme, "place", str(place))
+                if theme != "New York":      # where it was filmed, seldom what it's about
+                    add(theme, "place", str(place))
     if "Food & cooking" in ev:
         # #chicken on a recipe is dinner; vegetables in it aren't a garden.
         for theme, foods in (("Animals & wildlife", FOOD_ANIMALS), ("Gardening & plants", FOOD_PLANTS)):
@@ -639,10 +645,15 @@ def decide(ev: dict[str, list[tuple[str, str, int]]]) -> list[str]:
     there is are single words in passing, up to two are kept; three or more
     subjects mentioned once each is a caption wandering, and files nothing.
     An everyday word (``EVERYDAY``) is never enough for a second theme: "a
-    beautiful *job*" under a #pottery video is not about work.
+    beautiful *job*" under a #pottery video is not about work. ``LAST`` gives
+    way to any other subject.
     """
     if not ev:
         return []
+    if LAST in ev and not any(k in _YOURS for k, _, _ in ev[LAST]):
+        others = decide({t: e for t, e in ev.items() if t != LAST})
+        if others:
+            return others
     order = list(THEMES)
     scores = {t: score(e) for t, e in ev.items()}
 
