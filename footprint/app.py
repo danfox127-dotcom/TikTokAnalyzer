@@ -8,7 +8,10 @@ Run it with ``footprint/start.command`` (double-click on a Mac) or::
 
 It listens on this computer only. Results stream to the page as Server-Sent
 Events: one ``result`` per site as it answers, ``details`` as public profiles
-are read, then ``match`` and ``timezone`` once everything is in.
+are read, then ``match`` and ``timezone`` once everything is in. After that
+Footprint follows the links people published (:mod:`footprint.pivot`):
+``pivot_start``, ``pivot_result``, ``pivot_details``, ``match`` and ``timezone``
+again if they changed, and ``graph``.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import brand, check, health, lookup, manifest, match, pagedata, store, tiers
+from . import brand, check, health, lookup, manifest, match, pagedata, pagefetch, pivot, store, tiers
 from . import phone as phone_mod
 from . import profile as profile_mod
 from .timezone import hint as time_hint
@@ -57,6 +60,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
         st = app.state
         st.client = client or httpx.AsyncClient(
             limits=httpx.Limits(max_connections=check.CONCURRENCY + 20, max_keepalive_connections=20))
+        st.web = client or pagefetch.client()  # for addresses found in people's bios
         st.conn = conn or store.connect()
         st.daily = health.Daily()
         st.auto_health = auto_health
@@ -79,6 +83,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                 st.daily.task.cancel()
             if own_client:
                 await st.client.aclose()
+                await st.web.aclose()
             if conn is None:
                 st.conn.close()
 
@@ -182,13 +187,24 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
         async def events() -> AsyncIterator[str]:
             queue: asyncio.Queue = asyncio.Queue()
             profiles: dict[str, profile_mod.Profile] = {}
+            asked: dict[str, str] = {}
             started = time.monotonic()
 
             async def details(r: check.Result) -> None:
                 p = await profile_mod.fetch(r.site, r.name, username, r.url, st.client)
                 await match.fingerprint(p, st.client)
-                profiles[r.site] = p
+                profiles[p.key] = p
                 await queue.put(("details", p.to_dict()))
+
+            async def compare(found: list[profile_mod.Profile], pivoted: Optional[pivot.Pivot] = None) -> None:
+                assessment = match.assess(found)
+                await queue.put(("match", assessment))
+                group = [p for p in found if p.key in set(assessment["main"])] or found
+                times = [t for p in group for t in p.post_times]
+                platforms = [p.name for p in group if p.post_times]
+                if pivoted and (blog := pivoted.blog_times(p.key for p in group)):
+                    times, platforms = times + blog, platforms + ["their own site"]
+                await queue.put(("timezone", time_hint(times, platforms).to_dict()))
 
             async def produce() -> None:
                 tasks: list[asyncio.Task] = []
@@ -197,6 +213,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                     async for r in check.search(username, st.sites, st.client, conn=st.conn,
                                                 big_only=big_only, include_nsfw=bool(nsfw)):
                         counts[r.status] = counts.get(r.status, 0) + 1
+                        asked[profile_mod.account_key(r.site, username)] = r.status
                         await queue.put(("result", r.to_dict()))
                         if r.status == "found":
                             tasks.append(asyncio.create_task(details(r)))
@@ -207,12 +224,14 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                         for t in late:
                             t.cancel()
                     found = list(profiles.values())
-                    assessment = match.assess(found)
-                    await queue.put(("match", assessment))
-                    group = [p for p in found if p.site in set(assessment["main"])] or found
-                    tz = time_hint([t for p in group for t in p.post_times],
-                                   [p.name for p in group if p.post_times])
-                    await queue.put(("timezone", tz.to_dict()))
+                    await compare(found)
+                    pivoted = pivot.Pivot(found, st.sites, st.client, web=st.web, conn=st.conn, asked=asked,
+                                          name=username, include_nsfw=bool(nsfw))
+                    async for event in pivoted.run():
+                        await queue.put(event)
+                    if pivoted.profiles or any(g.post_times for g in pivoted.pages):
+                        await compare(found + pivoted.profiles, pivoted)
+                    await queue.put(("graph", pivoted.graph()))
                     await queue.put(("done", dict(seconds=round(time.monotonic() - started, 1),
                                                   searched=searched, counts=counts)))
                 except Exception as exc:  # tell the page rather than hang it
@@ -247,7 +266,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
 
         async def events() -> AsyncIterator[str]:
             try:
-                async for kind, data in lookup.run(q, st.sites, st.client):
+                async for kind, data in lookup.run(q, st.sites, st.client, web=st.web, conn=st.conn):
                     yield _sse(kind, data)
             except Exception as exc:  # tell the page rather than hang it
                 logger.exception("lookup failed")

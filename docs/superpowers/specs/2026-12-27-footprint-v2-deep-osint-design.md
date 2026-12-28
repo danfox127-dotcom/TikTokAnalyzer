@@ -214,3 +214,14 @@ These win where they differ from the sections above.
 - **YouTube.** socid-extractor also lists the links in video descriptions, sponsors included, so only the channel's own links are kept.
 - **Structured data** often describes the platform rather than the person, so only the page's main subject is read. `mailto:` links on platform pages are ignored for the same reason.
 - **Email addresses** that a page carries in its data without showing them are not collected: their owner didn't publish them.
+
+### Found while building Phase 2
+
+- **Whose page is it?** Following every link from every page fills the results with strangers: employers, friends, the link page's own menu. `pivot.py` follows a page only as far as it is shown to be theirs, and only from accounts that belong together when any do. On real names this took one search from 15 "discoveries", 13 of them noise, to 2, both right.
+- **Links to posts aren't accounts.** Only a link to the account's own page counts, not a post, a video or a project under it.
+- **`rel_me_bidirectional`** needs `rel="me"` on the page's side. An ordinary link back is not a proof, since team pages and blogs have them.
+- **`handle_reuse`** edges go from one node for the searched name, not between every pair of accounts.
+- **Edge weights** are for drawing. The score is untouched until Phase 4, which can use `verified_proofs` and `Pivot.mentions` (two accounts on one link page).
+- **`_atproto`** edges come with Phase 3 and `contradiction` with Phase 4.
+- **Personal pages** are read with the report's own link reader, which already covers JSON-LD `sameAs`, rather than `extruct`.
+- **Blog dates** at exactly midnight are left out of the time-zone guess: the blog published a day, not an hour.

@@ -98,6 +98,18 @@ class TestSearchStream:
         details = [d for k, d in events if k == "details"]
         assert {d["display_name"] for d in details} == {"Harbor Coffee"}
         assert "match" in kinds and "timezone" in kinds
+        assert kinds.index("match") < kinds.index("graph") < kinds.index("done")
+
+    def test_links_are_followed_after_the_results_are_in(self, client):
+        with client.stream("GET", "/search/stream?u=harborcoffee") as r:
+            events = _events(r)
+        kinds = [k for k, _ in events]
+        # Both bios name harbor.coffee/shop, which lists the Instagram account.
+        assert max(i for i, k in enumerate(kinds) if k == "result") < kinds.index("pivot_start")
+        assert kinds.index("timezone") < kinds.index("pivot_start") < kinds.index("graph")
+        graph = dict(events)["graph"]
+        page = next(n for n in graph["nodes"] if n["kind"] == "page")
+        assert page["theirs"] and page["url"] == "https://harbor.coffee/shop"
 
     def test_big_only_by_default(self, client):
         with client.stream("GET", "/search/stream?u=nobody") as r:

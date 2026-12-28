@@ -133,11 +133,17 @@
   }
 
   /* The "same person?" scores. Returns false when there's nothing to compare. */
-  function drawMatch(a, names, main, grid) {
+  function drawMatch(a, searched, main, grid) {
     var sites = Object.keys(a.profiles);
     if (sites.length < 2) return false;
+    // The username is only worth showing when it isn't the one searched for.
+    function label(key) {
+      var p = a.profiles[key];
+      if (!p) return key;
+      return p.name + (p.username.toLowerCase() === (searched || '').toLowerCase() ? '' : ' @' + p.username);
+    }
     main.textContent = a.main.length > 1
-      ? 'Very likely the same person or brand: ' + a.main.map(function (s) { return names[s] || s; }).join(' · ')
+      ? 'Very likely the same person or brand: ' + a.main.map(label).join(' · ')
       : 'No two accounts here show strong evidence of being the same person.';
     grid.textContent = '';
     sites.sort(function (x, y) { return a.profiles[y].score - a.profiles[x].score; });
@@ -150,14 +156,157 @@
       if (!m.reasons.length && !(m.notes || []).length) reasons.appendChild(el('li', { text: 'Nothing on the profile links it to the others.' }));
       grid.appendChild(el('div', { class: 'match-card' }, [
         el('div', { class: 'head' }, [
-          el('strong', { text: names[s] || s }),
+          el('strong', { text: label(s) }),
           el('span', { class: 'band ' + m.band, text: BAND_WORDS[m.band] + ' · ' + m.score })
         ]),
-        m['with'] ? el('div', { class: 'why', text: 'compared with ' + (names[m['with']] || m['with']) }) : null,
+        m['with'] ? el('div', { class: 'why', text: 'compared with ' + label(m['with']) }) : null,
         bar, reasons
       ]));
     });
     return true;
+  }
+
+  /* ------------------------------------------------- where their links lead */
+  var PROOF = { keybase_proof: 1, rel_me_bidirectional: 1, external_id_match: 1, atproto_dns: 1 };
+
+  var KIND = { direct_link: 'Link', hub_transitive: 'On their link page', photo_match: 'Same photo',
+    keybase_proof: 'Signed proof', rel_me_bidirectional: 'Proven link', external_id_match: 'Same account number' };
+
+  function count(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
+
+  function Pivots() {
+    var box = $('#pivots'), tiles = {}, found = 0, checked = 0, planned = null;
+
+    function list(id, rows) {
+      var d = $(id);
+      $('.n', d).textContent = rows.length;
+      var ul = $('ul', d);
+      ul.textContent = '';
+      rows.forEach(function (r) { ul.appendChild(el('li', {}, [el('span', { class: 'k' }, [r[0]]), el('span', { class: 'v', text: r[1] })])); });
+      d.hidden = !rows.length;
+    }
+
+    this.reset = function () {
+      tiles = {}; found = 0; checked = 0; planned = null;
+      box.hidden = true;
+      $('#pv-tiles').textContent = ''; $('#pv-svg').textContent = ''; $('#pv-status').textContent = '';
+      ['#pv-map', '#pv-why', '#pv-pages'].forEach(function (s) { $(s).hidden = true; });
+    };
+
+    this.start = function (s) {
+      planned = s;
+      box.hidden = false;
+      $('#pv-status').textContent = 'Opening ' + count(s.pages.length, 'page') + ' and checking the accounts they name…';
+    };
+
+    this.result = function (r) {
+      checked += 1;
+      if (r.status === 'found') found += 1;
+      var t = el('article', { class: 'tile just ' + r.status + ' ' + (r.confidence || '') }, [
+        el('div', { class: 'site', text: r.name + ' @' + r.username }),
+        el('div', { class: 'state' }, [STATE_WORDS[r.status] || r.status]),
+        el('a', { href: safeHref(r.url), target: '_blank', rel: 'noopener', text: r.url.replace(/^https?:\/\/(www\.)?/, '') }),
+        el('div', {}, [el('span', { class: 'badge via', title: r.discovered_via.via_url, text: 'via ' + r.discovered_via.from_site })]),
+        r.status === 'found' ? el('div', { class: 'who' }) : el('div', { class: 'why', text: r.reason })
+      ]);
+      tiles[r.key] = t;
+      $('#pv-tiles').appendChild(t);
+    };
+
+    this.details = function (p) {
+      var who = tiles[p.key] && $('.who', tiles[p.key]);
+      if (who) drawWho(who, p);
+    };
+
+    this.graph = function (g) {
+      var nodes = {};
+      g.nodes.forEach(function (n) { nodes[n.id] = n; });
+      function name(id) { var n = nodes[id]; return n.label + (n.username ? ' @' + n.username : ''); }
+      var edges = g.edges.filter(function (e) { return e.kind !== 'handle_reuse'; });
+      if (planned) {
+        $('#pv-status').textContent = checked ? count(found, 'more account') + ' found by following their links.'
+          : 'Their links led to no account this search hadn\u2019t already checked.';
+      }
+      if (!edges.length) return;
+      box.hidden = false;
+      edges.sort(function (a, b) { return b.weight - a.weight; });
+      edges.forEach(function (e) {
+        var t = PROOF[e.kind] && (tiles[e.target] || tiles[e.source]);
+        if (t && !$('.badge.proof', t)) $('.state', t).appendChild(el('span', { class: 'badge proof', title: e.reason, text: 'proven link' }));
+      });
+      var proven = {};
+      edges.forEach(function (e) { if (PROOF[e.kind]) proven[e.source + '|' + e.target] = 1; });
+      list('#pv-why', edges.filter(function (e) { return PROOF[e.kind] || !proven[e.source + '|' + e.target]; })
+        .map(function (e) { return [KIND[e.kind] || 'Link', e.reason]; }));
+      list('#pv-pages', g.nodes.filter(function (n) { return n.kind === 'page'; }).map(function (n) {
+        return [el('a', { href: safeHref(n.url), target: '_blank', rel: 'noopener', text: n.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') }),
+          (n.title ? n.title + ' — ' : '') + n.note + (n.emails.length ? '. Email on the page: ' + n.emails.join(', ') : '')];
+      }));
+      drawMap($('#pv-svg'), nodes, edges, name);
+      $('#pv-map').hidden = false;
+    };
+  }
+
+  /* Three columns: the accounts searched, the pages they link to, what those led to. */
+  function drawMap(slot, nodes, edges, name) {
+    var W = 960, BOX = 230, ROW = 50, TOP = 26, best = {}, cols = [[], [], []], at = {};
+    edges.forEach(function (e) {  // strongest first: one line per pair
+      var k = [e.source, e.target].sort().join('|');
+      if (!best[k]) best[k] = e;
+    });
+    var used = {};
+    Object.keys(best).forEach(function (k) { used[best[k].source] = used[best[k].target] = 1; });
+    Object.keys(used).forEach(function (id) {
+      var n = nodes[id];
+      cols[n.kind === 'page' ? 1 : n.hop ? 2 : 0].push(id);
+    });
+    cols = [[cols[0], 'This search'], [cols[1], 'Pages they link to'], [cols[2], 'Found through links']]
+      .filter(function (c) { return c[0].length; });
+    var tallest = Math.max.apply(null, cols.map(function (c) { return c[0].length; }));
+    var H = TOP + tallest * ROW, NS = 'http://www.w3.org/2000/svg';
+    function s(tag, props, kids) {
+      var node = document.createElementNS(NS, tag);
+      Object.keys(props).forEach(function (k) { if (k === 'text') node.textContent = props[k]; else node.setAttribute(k, props[k]); });
+      (kids || []).forEach(function (kid) { node.appendChild(kid); });
+      return node;
+    }
+    function cut(t, n) { return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+    var svg = s('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'How the accounts connect. The list below says the same in words.' });
+    var lines = s('g', {}), boxes = s('g', {});
+    cols.forEach(function (c, i) {
+      // A single column leaves room on the right for the curves within it.
+      var x = cols.length === 1 ? 0 : i * (W - BOX) / (cols.length - 1);
+      boxes.appendChild(s('text', { x: x, y: 12, 'class': 'head', text: c[1] }));
+      var gap = (H - TOP) / c[0].length;
+      c[0].forEach(function (id, j) { at[id] = { x: x, y: TOP + gap * (j + .5), col: i }; });
+    });
+    Object.keys(best).forEach(function (k) {
+      var e = best[k], a = at[e.source], b = at[e.target], d;
+      if (a.col === b.col) {
+        var side = a.col === cols.length - 1 && cols.length > 1 ? -1 : 1;
+        var x = side > 0 ? a.x + BOX : a.x, bend = x + side * (30 + Math.min(60, Math.abs(a.y - b.y) / 3));
+        d = 'M' + x + ' ' + a.y + ' C' + bend + ' ' + a.y + ' ' + bend + ' ' + b.y + ' ' + x + ' ' + b.y;
+      } else {
+        if (a.col > b.col) { var t = a; a = b; b = t; }
+        var mid = (a.x + BOX + b.x) / 2;
+        d = 'M' + (a.x + BOX) + ' ' + a.y + ' C' + mid + ' ' + a.y + ' ' + mid + ' ' + b.y + ' ' + b.x + ' ' + b.y;
+      }
+      lines.appendChild(s('path', { d: d, 'class': 'edge ' + (PROOF[e.kind] ? 'proof' : e.kind === 'photo_match' ? 'photo' : 'link') },
+        [s('title', { text: e.reason })]));
+    });
+    Object.keys(at).forEach(function (id) {
+      var n = nodes[id], p = at[id];
+      var under = n.username ? '@' + n.username : n.link_page ? n.url.replace(/^https?:\/\/(www\.)?/, '') : n.title || '';
+      boxes.appendChild(s('g', { 'class': 'node' + (n.hop ? ' new' : '') + (n.kind === 'account' && n.status !== 'found' || n.kind === 'page' && !n.theirs ? ' off' : '') }, [
+        s('title', { text: name(id) + (n.note ? ' — ' + n.note : '') }),
+        s('rect', { x: p.x + 1, y: p.y - 20, width: BOX - 2, height: 40, rx: 8 }),
+        s('text', { x: p.x + 12, y: p.y - (under ? 3 : -4), 'class': 'a', text: cut(n.label, 28) }),
+        s('text', { x: p.x + 12, y: p.y + 13, 'class': 'b', text: cut(under, 29) })
+      ]));
+    });
+    svg.appendChild(lines); svg.appendChild(boxes);
+    slot.textContent = '';
+    slot.appendChild(svg);
   }
 
   /* Email addresses and phone numbers go to the Look up page. */
@@ -173,8 +322,9 @@
   function initSearch() {
     var form = $('#search-form');
     if (!form) return;
-    var source = null, ticker = null, t0 = 0;
-    var tiles = {}, names = {}, counts = {};
+    var source = null, ticker = null, t0 = 0, searched = '';
+    var pivots = new Pivots();
+    var tiles = {}, counts = {};
     var total = 0, answered = 0;
 
     form.addEventListener('submit', function (e) { e.preventDefault(); start(); });
@@ -187,12 +337,13 @@
       ]);
       container.appendChild(t);
       tiles[site] = t;
-      names[site] = name;
       return t;
     }
 
     function reset(u) {
       $('#run').hidden = false;
+      searched = u;
+      pivots.reset();
       $('#hero-name').textContent = '@' + u;
       ['#big', '#more', '#same-grid', '#tz-bars', '#tz-labels'].forEach(function (s) { $(s).textContent = ''; });
       ['#more-wrap', '#same', '#tz', '#tz-chart'].forEach(function (s) { $(s).hidden = true; });
@@ -203,7 +354,7 @@
         var list = $('ul', body);
         (list || body).textContent = '';
       });
-      tiles = {}; names = {}; counts = {}; total = 0; answered = 0;
+      tiles = {}; counts = {}; total = 0; answered = 0;
       $('#m-phase').textContent = 'Asking…';
       meter();
     }
@@ -268,7 +419,7 @@
     }
 
     function onMatch(a) {
-      if (drawMatch(a, names, $('#same-main'), $('#same-grid'))) $('#same').hidden = false;
+      if (drawMatch(a, searched, $('#same-main'), $('#same-grid'))) $('#same').hidden = false;
     }
 
     function onTimezone(h) {
@@ -321,6 +472,10 @@
       });
       on('match', onMatch);
       on('timezone', onTimezone);
+      on('pivot_start', function (s) { $('#m-phase').textContent = 'Following their links…'; pivots.start(s); });
+      on('pivot_result', pivots.result);
+      on('pivot_details', pivots.details);
+      on('graph', pivots.graph);
       on('done', function (d) { stop('Done — every site answered in ' + d.searched.toFixed(1) + ' s.'); });
       on('failed', function (f) { stop('Something went wrong: ' + f.message); });
       // The stream ends on its own after "done"; anything else is a dropped
@@ -549,7 +704,8 @@
   function initLookup() {
     var form = $('#lookup-form');
     if (!form) return;
-    var source = null, tiles = {}, names = {}, linkedCount = 0;
+    var source = null, tiles = {}, linkedCount = 0;
+    var pivots = new Pivots();
 
     form.addEventListener('submit', function (e) { e.preventDefault(); start(); });
     if ($('#q').value.trim()) start();
@@ -609,7 +765,6 @@
 
     function onGravatar(g) {
       if (g.found) {
-        names['gravatar.com'] = 'Gravatar';
         var accts = el('ul', { class: 'evidence' });
         g.accounts.forEach(function (a) { accts.appendChild(el('li', {}, [a.label + ': ', link(a.url)])); });
         card('#l-gravatar', 'Gravatar', [
@@ -666,7 +821,6 @@
       $('#l-linked-wrap').hidden = false;
       $('#l-linked-empty').hidden = linkedCount > 0;
       l.accounts.forEach(function (a) {
-        names[a.site] = a.name;
         var why = el('ul', { class: 'evidence' });
         a.sources.forEach(function (s) { why.appendChild(el('li', { text: s })); });
         var badge = a.strength === 'verified' ? 'confirmed' : 'likely';
@@ -727,7 +881,8 @@
       }
       try { history.replaceState(null, '', '/lookup?q=' + encodeURIComponent(q)); } catch (e) {}
       stop();
-      tiles = {}; names = {}; linkedCount = 0;
+      tiles = {}; linkedCount = 0;
+      pivots.reset();
       $('#l-run').hidden = false;
       ['#l-mail', '#l-gravatar', '#l-github', '#l-fediverse', '#l-phone', '#l-linked-wrap', '#l-same',
        '#l-handles-wrap', '#l-linked-empty'].forEach(function (s) { $(s).hidden = true; });
@@ -741,7 +896,11 @@
       on('fediverse', onFediverse);
       on('linked', onLinked);
       on('details', onDetails);
-      on('match', function (a) { if (drawMatch(a, names, $('#l-same-main'), $('#l-same-grid'))) $('#l-same').hidden = false; });
+      on('match', function (a) { if (drawMatch(a, '', $('#l-same-main'), $('#l-same-grid'))) $('#l-same').hidden = false; });
+      on('pivot_start', function (s) { $('#l-phase').textContent = 'Following their links…'; pivots.start(s); });
+      on('pivot_result', pivots.result);
+      on('pivot_details', pivots.details);
+      on('graph', pivots.graph);
       on('handles', onHandles);
       on('phone', onPhone);
       on('done', function () { stop('Done.'); });

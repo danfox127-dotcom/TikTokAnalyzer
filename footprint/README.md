@@ -108,6 +108,34 @@ person or brand. Every point comes with its reason:
 60+ is **very likely the same**, 30–59 **possibly**, under 30 **no evidence**.
 A different location is noted, never penalised.
 
+## Where their links lead
+
+A search for one name can't find the same person under another. Their own pages
+often can, so once the results are in, Footprint follows the links people
+publish, **one step and no further**:
+
+1. It opens up to 10 link pages (Linktree and the like) and personal websites
+   that the profiles link to.
+2. It checks up to 15 accounts those pages, or the profiles themselves, name.
+3. It shows how everything connects, with a reason for every line, and scores
+   the new accounts like any other.
+
+A page's links count only as far as the page is shown to be theirs. A link page
+one of their profiles links to: every account on it. A site that carries their
+name: what it marks as its owner's, or the only account it links on a platform.
+A page that only links back (a team page): accounts marked or named as theirs.
+Anything else is listed but not followed. If some accounts already look like the
+same person, only their links are followed, not those of a stranger with the
+same name.
+
+When a profile links to a site and the site marks that profile as its owner's
+(`rel="me"`), that is shown as a **proven link**: it takes control of both. It
+doesn't change the score yet.
+
+Addresses out of other people's bios are opened with care: plain web addresses
+on the public internet only, checked at the moment of connecting, so a link
+can't reach into your own computer or network. Pages that refuse are left alone.
+
 ## Location and the time-zone hint
 
 - **Self-reported location** is shown only where someone typed it into a public
@@ -265,6 +293,8 @@ computer (nothing uses that one yet). Neither is ever needed.
 | `health.py` | The daily self-test |
 | `match.py`, `timezone.py` | The same-person score, the time-zone hint |
 | `brand.py` | The brand report |
+| `pivot.py` | Follows the links people publish, one step, and draws how the accounts connect |
+| `pagefetch.py` | Opens an address from somebody's bio safely |
 | `lookup.py` | Email lookup: Gravatar, GitHub, WebFinger, then profiles and scores |
 | `mailcheck.py` | Can email from a domain be faked? MX, SPF and DMARC via public DNS |
 | `breaches.py` | Has a website had a known data breach? Have I Been Pwned's free catalogue |

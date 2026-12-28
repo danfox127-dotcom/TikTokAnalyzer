@@ -236,13 +236,20 @@ class TestAssess:
         tt = _p("tiktok.com", "TikTok", display_name="Marisol Reyes", links=["https://marisol.kitchen"])
         stranger = _p("pinterest.com", "Pinterest", display_name="M. Smith", bio="cars")
         result = match.assess([ig, tt, stranger])
-        assert result["main"] == ["tiktok.com", "instagram.com"]
-        assert result["profiles"]["tiktok.com"]["band"] == "very_likely"
-        assert result["profiles"]["pinterest.com"]["band"] == "no_evidence"
+        assert result["main"] == ["tiktok.com/marisol", "instagram.com/marisol"]
+        assert result["profiles"]["tiktok.com/marisol"]["band"] == "very_likely"
+        assert result["profiles"]["pinterest.com/marisol"]["band"] == "no_evidence"
 
     def test_hidden_profiles_are_left_out(self):
         result = match.assess([_p("a.test", hidden=True), _p("b.test")])
-        assert set(result["profiles"]) == {"b.test"}
+        assert set(result["profiles"]) == {"b.test/marisol"}
+
+    def test_two_accounts_on_one_site_are_kept_apart(self):
+        a, b = _p("x.com", links=["https://x.com/marisolwrites"]), _p("x.com")
+        b.username, b.url = "marisolwrites", "https://x.com/marisolwrites"
+        result = match.assess([a, b])
+        assert result["profiles"]["x.com/marisol"]["with"] == "x.com/marisolwrites"
+        assert result["profiles"]["x.com/marisol"]["score"] == 40
 
 
 # ----------------------------------------------------------------- timezone --

@@ -71,7 +71,7 @@ follow follows following followers instagram tiktok youtube twitter
 
 @dataclass
 class Pair:
-    a: str
+    a: str  # an account's key: site/username
     b: str
     score: int = 0
     reasons: list[str] = field(default_factory=list)
@@ -238,7 +238,7 @@ def _short(text: str, limit: int = 40) -> str:
 
 def score(a: Profile, b: Profile) -> Pair:
     """How much evidence there is that two profiles are the same person or brand."""
-    pair = Pair(a.site, b.site)
+    pair = Pair(a.key, b.key)
     if any(points_to(link, b) for link in a.links):
         pair.add(40, f"{a.name} links to their {b.name}")
     elif any(points_to(link, a) for link in b.links):
@@ -278,7 +278,11 @@ def score(a: Profile, b: Profile) -> Pair:
     return pair
 
 
-def _groups(keys: list[str], pairs: Iterable[Pair]) -> list[list[str]]:
+def _rank(key: str) -> int:
+    return tiers.rank(key.split("/", 1)[0])
+
+
+def _groups(keys: list[str], pairs: Iterable[Pair], at_least: int = VERY_LIKELY) -> list[list[str]]:
     parent = {k: k for k in keys}
 
     def root(k: str) -> str:
@@ -288,42 +292,50 @@ def _groups(keys: list[str], pairs: Iterable[Pair]) -> list[list[str]]:
         return k
 
     for p in pairs:
-        if p.score >= VERY_LIKELY:
+        if p.score >= at_least:
             parent[root(p.a)] = root(p.b)
     groups: dict[str, list[str]] = {}
     for k in keys:
         groups.setdefault(root(k), []).append(k)
-    return sorted(groups.values(), key=lambda g: (-len(g), min(tiers.rank(k) for k in g)))
+    return sorted(groups.values(), key=lambda g: (-len(g), min(_rank(k) for k in g)))
+
+
+def groups(profiles: list[Profile], at_least: int) -> list[list[str]]:
+    """Accounts joined by pairs scoring ``at_least``, as lists of keys, largest first."""
+    pairs = [score(a, b) for i, a in enumerate(profiles) for b in profiles[i + 1:]]
+    return _groups([p.key for p in profiles], pairs, at_least)
 
 
 def assess(profiles: list[Profile]) -> dict:
     """Score every pair, group the very-likely ones, and rate each profile
     against the main group.
 
-    Returns ``{"pairs": [...], "groups": [[site, ...]], "profiles": {site:
-    {"score", "band", "reasons", "notes", "with"}}}``.
+    Accounts go by their key (``site/username``). Returns ``{"pairs": [...],
+    "groups": [[key, ...]], "main": [key, ...], "profiles": {key: {"site", "name",
+    "username", "score", "band", "reasons", "notes", "with"}}}``.
     """
     usable = [p for p in profiles if not p.hidden]
     pairs = [score(a, b) for i, a in enumerate(usable) for b in usable[i + 1:]]
-    keys = [p.site for p in usable]
-    groups = _groups(keys, pairs) if keys else []
-    main = set(groups[0]) if groups and len(groups[0]) > 1 else set()
-    by_site = {}
+    keys = [p.key for p in usable]
+    joined = _groups(keys, pairs) if keys else []
+    main = set(joined[0]) if joined and len(joined[0]) > 1 else set()
+    by_key = {}
     for p in usable:
+        who = {"site": p.site, "name": p.name, "username": p.username}
         best: Optional[Pair] = None
         for pair in pairs:
-            if p.site not in (pair.a, pair.b):
+            if p.key not in (pair.a, pair.b):
                 continue
-            other = pair.b if pair.a == p.site else pair.a
+            other = pair.b if pair.a == p.key else pair.a
             if main and other not in main:
                 continue
             if best is None or pair.score > best.score:
                 best = pair
         if best is None:
-            by_site[p.site] = {"score": 0, "band": "no_evidence", "reasons": [], "notes": [], "with": None}
+            by_key[p.key] = who | {"score": 0, "band": "no_evidence", "reasons": [], "notes": [], "with": None}
             continue
-        other = best.b if best.a == p.site else best.a
-        by_site[p.site] = {"score": best.score, "band": best.band, "reasons": best.reasons,
-                           "notes": best.notes, "with": other}
-    return dict(pairs=[p.to_dict() for p in pairs if p.score or p.notes], groups=groups,
-                main=sorted(main, key=tiers.rank), profiles=by_site)
+        other = best.b if best.a == p.key else best.a
+        by_key[p.key] = who | {"score": best.score, "band": best.band, "reasons": best.reasons,
+                               "notes": best.notes, "with": other}
+    return dict(pairs=[p.to_dict() for p in pairs if p.score or p.notes], groups=joined,
+                main=sorted(main, key=_rank), profiles=by_key)
