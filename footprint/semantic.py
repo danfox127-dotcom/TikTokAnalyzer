@@ -88,7 +88,7 @@ def worth_asking(profiles: list[Profile], context: match.Context) -> list[tuple[
     """Pairs that already have something in common, where 10 points could matter
     and the bios' wording gave none. The closest calls first."""
     out = []
-    usable = [p for p in profiles if not p.hidden and len(match.bio_words(p.bio)) >= 3]
+    usable = [p for p in profiles if not p.hidden and len(match.bio_words(match.own_words(p))) >= 3]
     for i, a in enumerate(usable):
         for b in usable[i + 1:]:
             pair = match.score(a, b, context)

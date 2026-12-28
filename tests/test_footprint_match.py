@@ -141,6 +141,16 @@ class TestAgainst:
 
 
 class TestMoreEvidence:
+    def test_what_the_platform_wrote_is_not_a_bio(self):
+        a, b = (_p("github.com", u, bio=f"{u} has {n} repositories available. Follow their code on GitHub.")
+                for u, n in (("eff", 5), ("efforg", 240)))
+        assert score(a, b).score == 0
+
+    @pytest.mark.parametrize("one,two,points", [
+        ("Delta Faucet", "Delta Faucet", 20), ("EFF", "E FF", 10), ("The Met", "The Met", 10), ("Leilani K", "Leilani K", 20)])
+    def test_a_full_name_says_more_than_a_short_one(self, one, two, points):
+        assert score(_p(name=one, user="q"), _p("x.com", "z", two)).score == points
+
     def test_one_link_page_that_lists_both(self):
         ig, tt = _p(name="Dulce"), _p("tiktok.com", "cakes", "Dulce R.")
         page = match.Listing("Linktree", "https://linktr.ee/dulce", {ig.key}, {tt.key})

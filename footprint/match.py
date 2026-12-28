@@ -210,6 +210,18 @@ def bio_words(text: Optional[str]) -> set[str]:
     return {w for w in fold(text).split() if len(w) >= 4 and w not in STOPWORDS and not w.isdigit()}
 
 
+#: What a platform writes itself where a bio would be.
+_BOILERPLATE = re.compile(
+    r"\bhas \d[\d,.]* repositor(?:y|ies) available\b.*|\bfollow their code on github\b.*|"
+    r"\b[\d,.]+[KM]? (?:followers|following|posts|likes|pins|subscribers|monthly listeners)\b|"
+    r"^see (?:instagram|what) .*|^share your videos with friends, family, and the world\W*$", re.I | re.S)
+
+
+def own_words(p: Profile) -> str:
+    """A bio without what the platform wrote."""
+    return _BOILERPLATE.sub(" ", p.bio or "")
+
+
 # ----------------------------------------------------------------- photos --
 
 def dhash(image_bytes: bytes) -> Optional[str]:
@@ -558,13 +570,15 @@ def score(a: Profile, b: Profile, context: Optional[Context] = None) -> Pair:
                  else f"The names agree: “{na}” and “{nb}”, on top of a link")
     elif names == "same":
         if fold(a.display_name) not in (fold(a.username), fold(b.username)):
-            pair.add(20 if len(fold(a.display_name).split()) > 1 else 10, f"Same display name: “{na}”")
+            words = fold(a.display_name).removeprefix("the ").split()
+            full = len(words) > 1 and max(map(len, words)) >= 4  # not "The Met" or "E FF"
+            pair.add(20 if full else 10, f"Same display name: “{na}”")
     elif names == "part" and (linked or page):
         pair.add(10, f"One name is part of the other: “{na}” and “{nb}”")
     elif names in ("agree", "part", "alike"):
         pair.add(5, f"Similar display names: “{na}” and “{nb}”")
 
-    wa, wb = bio_words(a.bio), bio_words(b.bio)
+    wa, wb = bio_words(own_words(a)), bio_words(own_words(b))
     common = wa & wb
     share = len(common) / max(1, len(wa | wb))
     if len(common) >= 3 and share >= 0.25:
