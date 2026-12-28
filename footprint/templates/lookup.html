@@ -42,6 +42,8 @@
       <div id="l-same-grid" class="match-grid"></div>
     </section>
 
+    {% include "_pivots.html" %}
+
     <div id="l-handles-wrap" hidden>
       <h2>Search their usernames</h2>
       <div id="l-handles" class="handles"></div>
@@ -57,6 +59,8 @@
           <li><span class="k">The address's domain</span><span class="v">Asked whether it points to a fediverse
             profile (never big webmail providers), and its public mail records were read — only the domain name
             is sent for those.</span></li>
+          <li><span class="k">Pages they link to</span><span class="v">Link pages and personal sites named on those
+            profiles were opened, and the accounts they list were checked. One step, no further.</span></li>
           <li><span class="k">Not done</span><span class="v">Trying sign-up or password-reset pages to see whether the
             address has an account somewhere: that misuses those systems and can send the owner an alert.</span></li>
           <li><span class="k">Your own address</span><span class="v">To see whether it's in known data breaches, type it

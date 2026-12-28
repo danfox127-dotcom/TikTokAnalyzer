@@ -45,7 +45,8 @@ DORMANT_AFTER = timedelta(days=180)
 # First path segments that are never a username.
 NOT_PROFILES = {"share", "sharer", "intent", "hashtag", "watch", "explore", "search", "home",
                 "login", "signup", "sign_in", "sign_up", "p", "reel", "status", "tag", "tags", "privacy", "terms",
-                "about", "help", "embed", "plugins", "dialog", "groups", "events", "invite", "r"}
+                "about", "help", "embed", "plugins", "dialog", "groups", "events", "invite", "r",
+                "playlist", "shorts", "profile.php"}
 # ...and ones that come just before it: bsky.app/profile/mozilla.org.
 BEFORE_NAME = {"profile", "in", "user", "users", "u", "c"}
 # Pages that aren't at the address the username checks ask about. They keep
@@ -64,6 +65,7 @@ class _LinkReader(HTMLParser):
         self.links: list[str] = []
         self.rel_me: list[str] = []
         self.jsonld: list[str] = []
+        self.feeds: list[str] = []  # the page's own RSS or Atom feeds
         self.meta: dict[str, str] = {}
         self.title = ""
         self._in_jsonld = False
@@ -78,6 +80,8 @@ class _LinkReader(HTMLParser):
                 self.rel_me.append(a["href"])
             if tag == "a":
                 self.links.append(a["href"])
+            elif "alternate" in rel and re.search(r"application/(?:rss|atom)\+xml", a.get("type", ""), re.I):
+                self.feeds.append(a["href"])
         elif tag == "script" and a.get("type", "").lower() == "application/ld+json":
             self._in_jsonld, self._buf = True, []
         elif tag == "meta":

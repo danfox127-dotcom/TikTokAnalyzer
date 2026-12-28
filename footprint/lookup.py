@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import mailcheck, match, phone
+from . import mailcheck, match, pagefetch, phone, pivot
 from .brand import profile_from_link
 from .manifest import USER_AGENT, Site
 from .profile import Profile
@@ -272,14 +272,16 @@ def _linked(url: str, source: str, sites: dict[str, Site]) -> dict:
     return {"site": key, "name": name, "username": username, "url": url, "sources": [source]}
 
 
-async def run(query: str, sites: dict[str, Site], client: httpx.AsyncClient,
-              ) -> AsyncIterator[tuple[str, dict]]:
+async def run(query: str, sites: dict[str, Site], client: httpx.AsyncClient, *,
+              web: Optional[httpx.AsyncClient] = None, conn=None) -> AsyncIterator[tuple[str, dict]]:
     """A whole lookup as a stream of ``(event, data)`` for the page to show live.
 
     Events: ``kind``; for a phone, ``phone``; for an email, ``mail``,
     ``gravatar``, ``github`` and ``fediverse`` (each as it answers), then
-    ``linked``, ``details`` per account, ``match`` and ``handles``; always
-    ``done`` last.
+    ``linked``, ``details`` per account and ``match``; then the links those
+    profiles publish are followed (:mod:`footprint.pivot`): ``pivot_start``,
+    ``pivot_result``, ``pivot_details``, ``match`` again and ``graph``; then
+    ``handles``; always ``done`` last.
     """
     q = (query or "").strip()
     k = kind(q)
@@ -386,6 +388,18 @@ async def run(query: str, sites: dict[str, Site], client: httpx.AsyncClient,
     if len(profiles) >= 2:
         yield "match", match.assess(profiles)
 
+    own_web = None if web else pagefetch.client()
+    try:
+        pivoted = pivot.Pivot(profiles, sites, client, web=web or own_web, conn=conn)
+        async for event in pivoted.run():
+            yield event
+    finally:
+        if own_web:
+            await own_web.aclose()
+    if pivoted.profiles:
+        yield "match", match.assess(profiles + pivoted.profiles)
+    yield "graph", pivoted.graph()
+
     # Usernames worth a full search: what the accounts are called, and a guess.
     handles: list[dict] = []
     seen: set[str] = set()
@@ -394,6 +408,10 @@ async def run(query: str, sites: dict[str, Site], client: httpx.AsyncClient,
         if h and h.casefold() not in seen and "/" not in h:
             seen.add(h.casefold())
             handles.append({"handle": h, "why": f"their {acct['name']} username"})
+    for p in pivoted.profiles:
+        if p.username.casefold() not in seen:
+            seen.add(p.username.casefold())
+            handles.append({"handle": p.username, "why": f"on {p.name}, linked from their {pivoted.leads[p.key].from_site}"})
     guess = local_handle(email)
     if guess and guess.casefold() not in seen:
         handles.append({"handle": guess, "why": "a guess from the part before the @"})

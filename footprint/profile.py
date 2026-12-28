@@ -67,6 +67,14 @@ URL_RE = re.compile(
 )
 
 
+def account_key(site: str, username: str) -> str:
+    """One account: a site *and* a username, since a person can have two on one site."""
+    name = username.casefold().lstrip("@")
+    if site == "bsky.app":  # "orla" and "orla.bsky.social" are the same account
+        name = name.removesuffix(".bsky.social")
+    return f"{site}/{name}"
+
+
 @dataclass
 class Profile:
     site: str
@@ -95,8 +103,12 @@ class Profile:
     photo_thumb: Optional[str] = None
     photo_hashes: dict[str, str] = field(default_factory=dict)  # dhash, phash, crop
 
+    @property
+    def key(self) -> str:
+        return account_key(self.site, self.username)
+
     def to_dict(self) -> dict:
-        return asdict(self)
+        return asdict(self) | {"key": self.key}
 
     def set(self, key: str, value, source: str) -> None:
         """Fill a field if it is still empty, remembering where the value came from."""
