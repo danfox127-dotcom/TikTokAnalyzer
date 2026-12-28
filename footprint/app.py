@@ -12,6 +12,8 @@ are read, then ``match`` and ``timezone`` once everything is in. After that
 Footprint follows the links people published (:mod:`footprint.pivot`):
 ``pivot_start``, ``pivot_result``, ``pivot_details``, ``match`` and ``timezone``
 again if they changed, and ``graph``.
+
+A brand report ends with ``changes`` when its website is on the Watchlist.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -33,7 +35,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import brand, check, health, lookup, manifest, match, pagedata, pagefetch, pivot, store, tiers
+from . import (brand, check, health, lookup, manifest, match, pagedata, pagefetch, pivot, semantic, store, tiers,
+               watchlist)
 from . import phone as phone_mod
 from . import profile as profile_mod
 from .timezone import hint as time_hint
@@ -129,8 +132,44 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
             breach_check=lookup.BREACH_CHECK))
 
     @app.get("/brand", response_class=HTMLResponse)
-    async def brand_page(request: Request):
-        return templates.TemplateResponse(request, "brand.html", dict(status=status(request), page="brand"))
+    async def brand_page(request: Request, watch: str = ""):
+        # ?watch= fills the form in from the Watchlist and starts the report.
+        again = next((w for w in store.watches(request.app.state.conn) if w["id"] == watch), None)
+        return templates.TemplateResponse(request, "brand.html", dict(status=status(request), page="brand",
+                                                                      again=again))
+
+    # --------------------------------------------------------- watchlist --
+
+    def from_this_page(request: Request) -> None:
+        """Another website open in the browser can send forms here too: refuse those."""
+        origin = request.headers.get("origin")
+        if origin and urlparse(origin).netloc != request.headers.get("host"):
+            raise HTTPException(403, "That request came from another website")
+
+    @app.get("/watchlist", response_class=HTMLResponse)
+    async def watchlist_page(request: Request):
+        conn = request.app.state.conn
+        rows = [w | {"looks": store.looks(conn, w["id"])} for w in store.watches(conn)]
+        return templates.TemplateResponse(request, "watchlist.html", dict(
+            status=status(request), page="watchlist", rows=rows))
+
+    @app.post("/watchlist/track/{report_id}")
+    async def track(request: Request, report_id: str):
+        from_this_page(request)
+        conn = request.app.state.conn
+        report = store.load_report(conn, report_id)
+        if report is None:
+            raise HTTPException(404, "No such report")
+        watch = watchlist.track(conn, report)
+        if watch is None:
+            raise HTTPException(409, "The website couldn't be read, so there is nothing to compare with later")
+        return JSONResponse({"watch": watch})
+
+    @app.post("/watchlist/{watch}/stop")
+    async def stop_tracking(request: Request, watch: str):
+        from_this_page(request)
+        store.remove_watch(request.app.state.conn, watch)
+        return RedirectResponse("/watchlist", status_code=303)
 
     @app.get("/health", response_class=HTMLResponse)
     async def health_page(request: Request, state: str = ""):
@@ -196,15 +235,18 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                 profiles[p.key] = p
                 await queue.put(("details", p.to_dict()))
 
-            async def compare(found: list[profile_mod.Profile], pivoted: Optional[pivot.Pivot] = None) -> None:
-                assessment = match.assess(found)
+            async def compare(found: list[profile_mod.Profile], pivoted: Optional[pivot.Pivot] = None,
+                              meaning: Optional[dict] = None) -> dict:
+                assessment = match.assess(found, match.Context(
+                    pages=pivoted.listings() if pivoted else [], meaning=meaning or {}))
                 await queue.put(("match", assessment))
                 group = [p for p in found if p.key in set(assessment["main"])] or found
                 times = [t for p in group for t in p.post_times]
                 platforms = [p.name for p in group if p.post_times]
                 if pivoted and (blog := pivoted.blog_times(p.key for p in group)):
                     times, platforms = times + blog, platforms + ["their own site"]
-                await queue.put(("timezone", time_hint(times, platforms).to_dict()))
+                await queue.put(("timezone", time_hint(times, platforms).for_a_person()))
+                return assessment
 
             async def produce() -> None:
                 tasks: list[asyncio.Task] = []
@@ -229,9 +271,13 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                                           name=username, include_nsfw=bool(nsfw))
                     async for event in pivoted.run():
                         await queue.put(event)
-                    if pivoted.profiles or any(g.post_times for g in pivoted.pages):
-                        await compare(found + pivoted.profiles, pivoted)
-                    await queue.put(("graph", pivoted.graph()))
+                    everyone = found + pivoted.profiles
+                    assessment = await compare(everyone, pivoted)
+                    meaning = await semantic.shared_meaning(
+                        everyone, st.client, match.Context(pages=pivoted.listings()))
+                    if meaning:
+                        assessment = await compare(everyone, pivoted, meaning)
+                    await queue.put(("graph", pivoted.graph(assessment["pairs"])))
                     await queue.put(("done", dict(seconds=round(time.monotonic() - started, 1),
                                                   searched=searched, counts=counts)))
                 except Exception as exc:  # tell the page rather than hang it

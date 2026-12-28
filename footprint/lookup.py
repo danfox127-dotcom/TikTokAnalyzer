@@ -42,7 +42,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import domain_intel, mailcheck, match, pagefetch, phone, pivot
+from . import domain_intel, mailcheck, match, pagefetch, phone, pivot, semantic
 from .brand import profile_from_link
 from .manifest import USER_AGENT, Site
 from .profile import Profile
@@ -412,9 +412,13 @@ async def _accounts(query: str, sites: dict[str, Site], client: httpx.AsyncClien
     finally:
         if own_web:
             await own_web.aclose()
-    if pivoted.profiles:
-        yield "match", match.assess(profiles + pivoted.profiles)
-    yield "graph", pivoted.graph()
+    everyone = profiles + pivoted.profiles
+    context = match.Context(pages=pivoted.listings())
+    context.meaning = await semantic.shared_meaning(everyone, client, context)
+    assessment = match.assess(everyone, context)
+    if len(everyone) >= 2:
+        yield "match", assessment
+    yield "graph", pivoted.graph(assessment["pairs"])
 
     # Usernames worth a full search: what the accounts are called, and a guess.
     handles: list[dict] = []

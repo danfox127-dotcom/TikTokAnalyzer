@@ -57,6 +57,17 @@
   <p class="meta">Website {{ r.brand.domain }} · handles {% for h in r.brand.handles %}@{{ h }}{% if not loop.last %}, {% endif %}{% endfor %}
     · {{ 'big platforms' if r.scope == 'big' else 'every site' }} · {{ (r.created_at or '').replace('T', ' ')[:16] }} UTC</p>
 
+  {% if r.changes %}
+  <h2>Changes since {{ r.changes.since[:10] if r.changes.since else 'last time' }}</h2>
+  <ul class="findings">
+    {% for c in r.changes.changes %}
+      <li class="{{ c.level }}"><div><strong>{{ c.title }}</strong></div>{% if c.detail %}<div class="d">{{ c.detail }}</div>{% endif %}</li>
+    {% else %}
+      <li class="{{ 'warn' if r.changes.error else 'good' }}"><strong>{{ r.changes.error or 'Nothing has changed.' }}</strong></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
   <h2>At a glance</h2>
   <div class="counts">
     {% for key, label in [('confirmed','Confirmed ours'),('probably','Probably ours'),('possibly','Possibly ours'),
@@ -142,7 +153,8 @@
             {% if row.profile and row.profile.display_name %}<div class="small">{{ row.profile.display_name }}</div>{% endif %}
             {% if row.profile and row.profile.location %}<div class="small">📍 {{ row.profile.location }}</div>{% endif %}
           </div></div></td>
-        <td><span class="pill {{ row.status }}">{{ row.label }}</span></td>
+        <td><span class="pill {{ row.status }}">{{ row.label }}</span>
+          {% if row.impersonator_risk %}<div class="small">May be a fake</div>{% endif %}</td>
         <td>{% if row.evidence %}<ul class="ev">{% for e in row.evidence %}<li>{{ e }}</li>{% endfor %}</ul>
             {% else %}<span class="small">{{ row.reason }}</span>{% endif %}
             {% if row.archive and row.archive.archive_url %}<div class="small"><a href="{{ row.archive.archive_url }}">Last saved copy, {{ row.archive.last_seen }}</a> (Wayback Machine)</div>{% endif %}</td>
@@ -153,6 +165,8 @@
 
   <h2>When the accounts post</h2>
   <p class="small">{{ r.posting.summary }}</p>
+  {% if r.posting.rhythm_note or r.posting.automation_note %}<ul class="ev">
+    {% for note in [r.posting.rhythm_note, r.posting.automation_note] if note %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
   {% if r.posting.posts >= 30 %}
     {% set peak = (r.posting.histogram|max) or 1 %}
     <div class="clock">

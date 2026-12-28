@@ -156,8 +156,15 @@ class Site:
         return fill(self.profile_url, username)
 
     def preferred_probes(self) -> list[Probe]:
-        """Two-sided recipes first: they can tell a real page from a broken one."""
-        return sorted(self.probes, key=lambda p: (not p.two_sided, p.source != "whatsmyname"))
+        """Two-sided recipes first: they can tell a real page from a broken one.
+        Ones that ask about an old kind of address come last."""
+        return sorted(self.probes, key=lambda p: (p.id in OLD_ADDRESS, not p.two_sided, p.source != "whatsmyname"))
+
+
+#: Recipes that work, but ask about an address few accounts have. YouTube's /c/ and
+#: /user/ came before @names, and most channels have neither; the Bluesky one only
+#: finds names that are a whole domain. Used first, they call real accounts missing.
+OLD_ADDRESS = {"whatsmyname:YouTube Channel", "whatsmyname:YouTube User", "whatsmyname:Bluesky Domain as User"}
 
 
 # ---------------------------------------------------------------- site keys --

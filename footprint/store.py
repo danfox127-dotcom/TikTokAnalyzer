@@ -7,6 +7,8 @@ It remembers a few things between runs:
 - **Which sites work.** The daily health check's verdict on every recipe.
 - **Brand reports**, so a finished report can be downloaded again, and the last
   good list of a brand's subdomains, because that registry is often down.
+- **The Watchlist**: brands somebody chose to track, and what each looked like
+  last time (:mod:`footprint.watchlist`). Only that button writes here.
 
 Nothing about the people searched for is kept beyond the reports you make.
 """
@@ -50,6 +52,21 @@ CREATE TABLE IF NOT EXISTS domain_facts (
     data    TEXT NOT NULL,
     PRIMARY KEY (domain, part)
 );
+CREATE TABLE IF NOT EXISTS watchlist (
+    id          TEXT PRIMARY KEY,
+    domain      TEXT NOT NULL UNIQUE,
+    created_at  TEXT NOT NULL,
+    data        TEXT NOT NULL           -- how to run its report again
+);
+CREATE TABLE IF NOT EXISTS watchlist_snapshots (
+    id       INTEGER PRIMARY KEY,
+    watch    TEXT NOT NULL,
+    report   TEXT NOT NULL UNIQUE,
+    at       TEXT NOT NULL,
+    data     TEXT NOT NULL,             -- what the brand looked like
+    changes  TEXT NOT NULL              -- since the snapshot before
+);
+CREATE INDEX IF NOT EXISTS watchlist_snapshots_watch ON watchlist_snapshots (watch, id);
 CREATE TABLE IF NOT EXISTS meta (
     key    TEXT PRIMARY KEY,
     value  TEXT
@@ -57,6 +74,7 @@ CREATE TABLE IF NOT EXISTS meta (
 """
 
 KEEP_TIMINGS = 20
+KEEP_SNAPSHOTS = 30
 
 DEFAULT_TIMEOUT = 10.0
 MIN_TIMEOUT = 3.0
@@ -198,3 +216,51 @@ def load_domain_facts(conn: sqlite3.Connection, domain: str, part: str) -> Optio
     """``(facts, when they were saved)``, or None."""
     row = conn.execute("SELECT data, at FROM domain_facts WHERE domain = ? AND part = ?", (domain, part)).fetchone()
     return (json.loads(row["data"]), row["at"]) if row else None
+
+
+# -------------------------------------------------------------- the Watchlist --
+
+def add_watch(conn: sqlite3.Connection, watch: str, domain: str, data: dict) -> None:
+    conn.execute("INSERT INTO watchlist (id, domain, created_at, data) VALUES (?, ?, ?, ?)",
+                 (watch, domain, now_iso(), json.dumps(data)))
+    conn.commit()
+
+
+def watched(conn: sqlite3.Connection, domain: str) -> Optional[dict]:
+    """The watch on this website, or None."""
+    return next((w for w in watches(conn) if w["domain"] == domain), None)
+
+
+def watches(conn: sqlite3.Connection) -> list[dict]:
+    """Every tracked brand, by name."""
+    rows = conn.execute("SELECT id, domain, created_at, data FROM watchlist").fetchall()
+    out = [dict(id=r["id"], domain=r["domain"], created_at=r["created_at"]) | json.loads(r["data"]) for r in rows]
+    return sorted(out, key=lambda w: (w["name"] or w["domain"]).casefold())
+
+
+def remove_watch(conn: sqlite3.Connection, watch: str) -> None:
+    """Stop tracking, and forget everything the tracking kept."""
+    conn.execute("DELETE FROM watchlist_snapshots WHERE watch = ?", (watch,))
+    conn.execute("DELETE FROM watchlist WHERE id = ?", (watch,))
+    conn.commit()
+
+
+def save_snapshot(conn: sqlite3.Connection, watch: str, report: str, at: str, data: dict, changes: list) -> None:
+    conn.execute("INSERT OR REPLACE INTO watchlist_snapshots (watch, report, at, data, changes) VALUES (?, ?, ?, ?, ?)",
+                 (watch, report, at, json.dumps(data), json.dumps(changes)))
+    conn.execute("DELETE FROM watchlist_snapshots WHERE watch = ? AND id NOT IN "
+                 "(SELECT id FROM watchlist_snapshots WHERE watch = ? ORDER BY id DESC LIMIT ?)",
+                 (watch, watch, KEEP_SNAPSHOTS))
+    conn.commit()
+
+
+def last_snapshot(conn: sqlite3.Connection, watch: str) -> Optional[dict]:
+    row = conn.execute("SELECT at, report, data FROM watchlist_snapshots WHERE watch = ? ORDER BY id DESC LIMIT 1",
+                       (watch,)).fetchone()
+    return dict(at=row["at"], report=row["report"], data=json.loads(row["data"])) if row else None
+
+
+def looks(conn: sqlite3.Connection, watch: str) -> list[dict]:
+    """Each time a tracked brand was looked at, newest first: ``at``, ``report``, ``changes``."""
+    return [dict(at=r["at"], report=r["report"], changes=json.loads(r["changes"])) for r in conn.execute(
+        "SELECT at, report, changes FROM watchlist_snapshots WHERE watch = ? ORDER BY id DESC", (watch,))]

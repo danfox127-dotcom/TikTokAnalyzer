@@ -207,7 +207,8 @@ def parse_certificates(text: str, domain: str) -> dict:
     names = sorted(newest.items(), key=lambda kv: kv[0])
     names.sort(key=lambda kv: kv[1], reverse=True)
     return {"names": [{"name": n, "last_certificate": d or None} for n, d in names[:MAX_SUBDOMAINS]],
-            "total": len(names), "first_certificate": first}
+            "total": len(names), "first_certificate": first,
+            "every": sorted(newest)}  # for the Watchlist: a renewal can move an old name into the newest 50
 
 
 async def _crtsh(domain: str, client: httpx.AsyncClient) -> dict:

@@ -266,8 +266,8 @@ class TestRun:
 
     async def test_a_strangers_link_page_is_left_alone_when_others_possibly_match(self):
         link = "https://marisol.kitchen"
-        ig = _p(display_name="Marisol Reyes", links=[link])
-        tt = _p("tiktok.com", display_name="Marisol Reyes", links=[link])
+        ig = _p(display_name="Marisol", links=[link])
+        tt = _p("tiktok.com", display_name="Mari R", links=[link])
         page = _p("linktr.ee", display_name="Mari's cars")
         assert match.score(ig, tt).band == "possibly"
         _, _, seen = await _run([ig, tt, page], {})

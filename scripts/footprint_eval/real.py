@@ -23,6 +23,7 @@ import hashlib
 import itertools
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -95,14 +96,18 @@ def pairs(data: dict, final: bool) -> list[tuple[bool, profile.Profile, profile.
         for accounts in orgs:
             out += [(True, a, b) for a, b in itertools.combinations(accounts, 2)]
         for one, two in itertools.combinations(orgs, 2):
-            out += [(False, a, b) for a in one for b in two]
+            # Both websites may list one account (a project and its foundation): then
+            # nothing says it belongs to different organisations.
+            both = {a.key for a in one} & {b.key for b in two}
+            out += [(False, a, b) for a in one for b in two if a.key not in both and b.key not in both]
     return out
 
 
 def score(data: dict, final: bool) -> tuple[dict, list[str]]:
     outcomes, wrong = [], []
+    when = datetime.fromisoformat(data["collected_at"])  # so an account's age doesn't change between runs
     for same, a, b in pairs(data, final):
-        pair = match.score(a, b)
+        pair = match.score(a, b, match.Context(now=when))
         called = pair.score >= match.VERY_LIKELY
         outcomes.append((same, called))
         if same != called:

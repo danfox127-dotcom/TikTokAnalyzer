@@ -96,16 +96,34 @@ the profile is marked as hidden and left at that.
 Then each pair of accounts is scored on evidence that they belong to the same
 person or brand. Every point comes with its reason:
 
-| Evidence | Points |
+| Evidence for | Points |
 |---|---|
 | One profile links straight to the other | 40 |
-| Both link to the same outside page (not just a bare platform address) | 25 |
-| Profile photos match (a 64-bit picture fingerprint, so a resized or recompressed copy still matches) | 25 |
-| Same display name (near-identical: 5) | 15 |
-| Bios share distinctive wording | 10 |
-| Same self-reported location | 5 |
+| Both on one page of theirs: a personal site or a link page (Linktree and the like) | 35 |
+| Both link to some other outside page | 20 |
+| Same photo, also when framed and usually when cropped | 25 |
+| Same full name (a single word: 10; similar: 5) | 20 |
+| The same, on top of a link or a shared page | 25 |
+| Bios share distinctive wording (most of it: 20) | 10 |
+| Same organisation, or two uncommon topics | 10 |
+| Quiet for the same days, more often than chance | 10 |
+| Same self-reported location, or awake at the same hours | 5 |
+
+| Evidence against | Points |
+|---|---|
+| Two different full names | −30 |
+| Clear daily rhythms six or more hours apart (unless one links to the other) | −20 |
+| Written in different alphabets (unless one links to the other) | −15 |
+
+Two things cap the total, however much else agrees. An account that **says it
+isn't them** (a fan page, a parody) stops at 25. An account **under 90 days old**
+that nothing on the older one points to stops at 55, because a name, a photo, a
+bio and a link to the real account are exactly what an impersonator copies. That
+only works where a platform shows when an account was made.
 
 60+ is **very likely the same**, 30–59 **possibly**, under 30 **no evidence**.
+**Confirmed** takes a proof, never points: a signed Keybase proof, a site that both
+accounts link to and that vouches for both, or the same internal account number.
 A different location is noted, never penalised.
 
 ## Where their links lead
@@ -129,8 +147,7 @@ same person, only their links are followed, not those of a stranger with the
 same name.
 
 When a profile links to a site and the site marks that profile as its owner's
-(`rel="me"`), that is shown as a **proven link**: it takes control of both. It
-doesn't change the score yet.
+(`rel="me"`), that is shown as a **proven link**: it takes control of both.
 
 Addresses out of other people's bios are opened with care: plain web addresses
 on the public internet only, checked at the moment of connecting, so a link
@@ -147,8 +164,10 @@ can't reach into your own computer or network. Pages that refuse are left alone.
   given as a band of ±2 hours, with example regions, and never narrowed to a
   place. An account that posts around the clock (a scheduler or a team) has
   no clear rhythm, and the hint says so.
+- **Signs of a scheduler** are pointed out: people rarely post on the quarter hour.
 - For a brand, the same chart answers a more useful question: when do our
-  accounts actually post?
+  accounts actually post? It also says whether that is mostly in working hours or
+  in people's free time. A search for a person never shows that.
 
 ## The brand consistency report
 
@@ -176,6 +195,8 @@ Give it a brand name, the official website, and up to five handles.
      your brand's name with "breach". Only the domain is sent, and no key is
      needed.
    - a domain registered less than 180 days ago, or running out within 60
+   - a possible impersonator: an account under 90 days old with your handle, when
+     your own are over two years old on average
 5. **What the public records say about your domain** (see below). For a profile
    your website links to that no longer exists, the report also links the last
    copy the Wayback Machine saved.
@@ -187,6 +208,23 @@ Give it a brand name, the official website, and up to five handles.
 Download it as a single self-contained HTML file to share. It has no outside
 fonts, scripts or pictures, so it opens the same in an email attachment. You
 can also download the data as JSON.
+
+## The Watchlist
+
+Press **Track changes** on a brand report to keep it as a starting point: for your
+brand, a client's, or your own site and accounts. Each later report on that website
+is compared with the last one, and says what changed:
+
+- a new account with your handle, or one that has gone
+- a new name, bio or photo on your own accounts
+- new public subdomains
+- email from your domain becoming easier to fake
+- a website link that now leads to a missing profile
+
+It checks when you press **Check now**, not by itself. Nothing is tracked until you
+ask, and **Stop tracking** forgets what it kept (saved reports stay). Of accounts that
+aren't yours, it keeps only that they exist, never what they say. Something that
+couldn't be checked is never reported as a change.
 
 ## What a domain's public records say
 
@@ -267,7 +305,8 @@ Nothing about a lookup is kept.
 Finding where a name exists is how journalists start an investigation, how
 brands find impersonators, and how people audit their own footprint. It is also
 how stalkers start. Footprint reads only public pages, never signs in, keeps
-no record of the people you look up (only the brand reports you choose to make),
+no record of the people you look up (only the brand reports you choose to make
+and the brands you choose to track),
 and gives location only as people stated it or as a deliberately broad
 time-zone guess.
 
@@ -299,8 +338,11 @@ the answer key. What is collected stays in `~/.footprint/eval`.
 ## Optional settings
 
 `~/.footprint/.env` can hold a free `GITHUB_TOKEN` (GitHub then allows 5,000
-requests an hour, not 60) and `FOOTPRINT_OLLAMA_URL`, a model on your own
-computer (nothing uses that one yet). Neither is ever needed.
+requests an hour, not 60) and `FOOTPRINT_OLLAMA_URL`, the address of an
+[Ollama](https://ollama.com) model on your own computer (`http://localhost:11434`).
+Searches and look-ups then ask it whether two bios state the same facts in different words,
+worth 10 points at most, and only for facts it can quote from both. Any address that
+isn't this computer is refused. Neither is ever needed.
 
 ## For developers
 
@@ -312,9 +354,11 @@ computer (nothing uses that one yet). Neither is ever needed.
 | `pagedata.py` | Structured data and embedded profiles in a page already downloaded |
 | `gpg.py` | The names and addresses in a public PGP key |
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
-| `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports, a brand's last subdomain list |
+| `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports, a brand's last subdomain list, the Watchlist |
 | `health.py` | The daily self-test |
-| `match.py`, `timezone.py` | The same-person score, the time-zone hint |
+| `match.py`, `timezone.py` | The same-person score; the time-zone hint, work or free time, schedulers, quiet stretches |
+| `semantic.py` | Compares two bios by meaning with a model on this computer, if there is one |
+| `watchlist.py` | What changed about a tracked brand since last time |
 | `brand.py` | The brand report |
 | `pivot.py` | Follows the links people publish, one step, and draws how the accounts connect |
 | `pagefetch.py` | Opens an address from somebody's bio safely |

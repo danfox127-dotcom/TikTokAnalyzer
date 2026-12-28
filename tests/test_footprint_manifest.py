@@ -257,3 +257,15 @@ class TestDownload:
         async with httpx.AsyncClient() as client:
             with pytest.raises(RuntimeError, match="No site list yet"):
                 await manifest.load(client)
+
+
+def test_a_recipe_for_an_old_kind_of_address_comes_last():
+    from footprint.manifest import Probe, Site
+
+    def probe(name, url):
+        return Probe(source="whatsmyname", id=f"whatsmyname:{name}", url=url, found_codes=(200,), found_text=("a",),
+                     missing_codes=(404,), missing_text=("b",))
+    site = Site(key="youtube.com", name="YouTube", profile_url="https://www.youtube.com/@{account}", probes=[
+        probe("YouTube Channel", "https://www.youtube.com/c/{account}/about"),
+        probe("YouTube User2", "https://www.youtube.com/@{account}")])
+    assert [p.id for p in site.preferred_probes()] == ["whatsmyname:YouTube User2", "whatsmyname:YouTube Channel"]

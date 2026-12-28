@@ -36,6 +36,19 @@ def test_the_score_never_falls_below_where_it_started():
         assert result[name] >= floor, result
 
 
+def test_the_new_scoring_passes_the_gate():
+    result = bench.run()["very_likely"]
+    for name, floor in bench.GATE.items():
+        assert result[name] >= floor, result
+
+
+def test_nothing_against_the_evidence_reaches_proof():
+    """Only a proof says "confirmed", and never about two different people."""
+    for row in bench.run()["rows"]:
+        if row["score"] >= match.CONFIRMED:
+            assert row["same"] and "(proof)" in row["reasons"][0], row
+
+
 def test_brand_accounts_and_dead_links():
     assert bench.brands()["wrong"] == []
 
@@ -74,3 +87,9 @@ class TestRealAccounts:
         got = real.pairs(data, real.held_out("f"))
         assert sorted(same for same, _, _ in got) == [False, False, True]
         assert real.pairs(data, not real.held_out("f")) == []
+
+    def test_an_account_two_websites_list_is_not_two_organisations(self):
+        shared, own = ({"site": s, "name": s, "username": "rust", "url": f"https://{s}/rust", "bio": "hello", "key": f"{s}/rust",
+                        "photo_hash": None, "links": []} for s in ("github.com", "x.com"))
+        data = {"organisations": [{"family": "f", "accounts": [shared, own]}, {"family": "f", "accounts": [shared]}]}
+        assert [same for same, _, _ in real.pairs(data, real.held_out("f"))] == [True]

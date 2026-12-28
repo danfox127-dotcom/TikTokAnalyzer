@@ -236,3 +236,37 @@ These win where they differ from the sections above.
 - **`techstack.py` runs in its own process**, not the shared worker: thousands of outside patterns against an outside page can hang, and only a separate process can be stopped. Signs that need a running browser (`js`, `dom`) are skipped, so some tools go unseen. Brand report only: Look up never opens the domain's home page.
 - **Bluesky** counts as proven when the domain names the account *and* the account uses the domain as its name.
 - **`done`** is now the brand report's last event, after `report`.
+
+### Found while building Phase 4
+
+**Scores.** "Before" is the scoring as it was when the judge was built. Precision is how
+often "very likely the same" is right; recall is how many true pairs reach it.
+
+| Judge | Pairs | Before: precision / recall | After: precision / recall | False joins |
+|---|---|---|---|---|
+| Invented pairs (the gate) | 60 | 0.50 / 0.15 | 1.00 / 0.85 | 3 → 0 |
+| Real organisations, tuning half | 232 | 1.00 / 0.21 | 1.00 / 0.34 | 0 → 0 |
+| Real organisations, held out | 69 | 1.00 / 0.32 | 1.00 / 0.52 | 0 → 0 |
+
+- **The gate is met with nothing to spare** (17 of 20), on cases whose author also tuned the
+  score. The held-out half is the fairer number, and its recall is well short of 0.85: big
+  organisations' profiles often say too little to tie them together.
+- **The held-out half was scored after the scoring was frozen.** The first run said 2 false joins
+  among 75 pairs, before and after alike. Both came from the answer key: the Rust project and the
+  Rust Foundation each list `github.com/rust-lang`, so it counted as two organisations. Pairs with
+  an account both websites list are now left out. The scoring didn't change.
+- **Different from Module E:** two different full names cost 30 points (new); a new account and one
+  that says it isn't them are capped rather than docked; a shared page that isn't somebody's own is
+  worth 20; same waking hours earn 5. A page that vouches for two accounts is proof only when the
+  names go together, since couples and teams share pages.
+- **Shared silences stay at 10.** 4 of 88 pairs of unrelated real accounts showed one, which is
+  what the 5% chance test allows. Christmas and New Year don't count.
+- **Cropped photos.** `dhash` of 183 windows of a picture found 93% of cropped drawings and matched
+  none of 7,140 different pairs, against 32% and 59 of 7,140 for `crop_resistant_hash` (on another
+  set of the same kind). On real logos the package finds more, so both are used.
+- **A copied name and photo on an account of unknown age** reaches "possibly", on purpose.
+- **Text the platform writes** ("has 5 repositories available") is not a bio.
+- **YouTube and Bluesky** were asked with recipes for old kinds of address, so most real accounts came
+  back "not found". The Watchlist would have called them dead links.
+- **Watchlist** starts from a brand report only. A self-audit is a report on your own website.
+- **The local model** is tested with made-up answers only; no real one has been tried.

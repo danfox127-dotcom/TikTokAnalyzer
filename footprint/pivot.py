@@ -21,8 +21,8 @@ count only as far as the page is shown to be theirs:
   ``rel="me"``, and accounts whose name resembles theirs;
 - anything else: nothing. The page is listed, with the reason.
 
-Nothing here changes the same-person score. The accounts it finds are scored by
-:mod:`footprint.match` like any other.
+The accounts it finds are scored by :mod:`footprint.match` like any other. What the
+pages say (:meth:`Pivot.listings`) and prove counts towards that score.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ NOT_ACCOUNTS = {"trends", "mail", "posts", "feed", "jobs", "show", "blog", "pric
 
 #: How strong each kind of connection is, for drawing. Not the score.
 WEIGHT = {"keybase_proof": 95, "rel_me_bidirectional": 95, "external_id_match": 95, "atproto_dns": 95, "direct_link": 40,
-          "hub_transitive": 35, "photo_match": 25, "handle_reuse": 5}
+          "hub_transitive": 35, "photo_match": 25, "contradiction": 20, "handle_reuse": 5}
 
 
 def _squash(text: Optional[str]) -> str:
@@ -357,14 +357,8 @@ class Pivot:
 
     # -- step 2: read the pages
 
-    async def _open(self, page: Page, feeds_read: set[str]) -> None:
-        got = await pagefetch.get(page.url, self.web)
-        if got.error:
-            page.error = got.error
-            return
-        asked_for, page.url = page.url, got.url
-        page.hub = page.hub or link_page(got.url)  # a short link to a Linktree
-        await pagedata.off_the_loop(_read, page, got.text)
+    def take(self, page: Page, asked_for: str) -> None:
+        """What a page that has been read says: whose it is, whom it names, what it proves."""
         _judge_owner(page, self.found)
         if page.whose in ("unknown", "links_back"):
             page.emails = []  # somebody's, but not shown to be theirs
@@ -374,6 +368,26 @@ class Pivot:
             if any(match.points_to(link, p) for link in page.rel_me):
                 p.prove("rel_me", asked_for, f"This profile links to {page.label}, and {page.label} "
                                              f"marks it as its owner's (rel=me)")
+
+    def listings(self) -> list[match.Listing]:
+        """The pages that are somebody's own, and the accounts each ties together,
+        for the same-person score. A page that only links back may be a team's."""
+        out = []
+        for page in self.pages:
+            names = {lead.key for source, lead in self.mentions if source == page.key}
+            if page.whose in ("hub", "named") and names:
+                out.append(match.Listing(page.label, page.url, {p.key for p in page.linked_from}, names))
+        return out
+
+    async def _open(self, page: Page, feeds_read: set[str]) -> None:
+        got = await pagefetch.get(page.url, self.web)
+        if got.error:
+            page.error = got.error
+            return
+        asked_for, page.url = page.url, got.url
+        page.hub = page.hub or link_page(got.url)  # a short link to a Linktree
+        await pagedata.off_the_loop(_read, page, got.text)
+        self.take(page, asked_for)
         host = match.link_host(page.url)
         if page.whose == "named" and page.feeds and host not in feeds_read:
             feeds_read.add(host)
@@ -470,8 +484,10 @@ class Pivot:
 
     # -- the picture
 
-    def graph(self) -> dict:
-        """``{"nodes", "edges"}``. Every edge says why it is there."""
+    def graph(self, pairs: Iterable[dict] = ()) -> dict:
+        """``{"nodes", "edges"}``. Every edge says why it is there. ``pairs`` is what
+        :func:`footprint.match.assess` returned: accounts that otherwise look alike
+        get an edge for what speaks against it."""
         nodes: dict[str, dict] = {}
         edges: dict[tuple, dict] = {}
         accounts = self.found + self.profiles
@@ -526,13 +542,18 @@ class Pivot:
                 edge(p.key, target, kind, proof["source"])
         for i, a in enumerate(accounts):
             for b in accounts[i + 1:]:
-                if a.photo_hash and b.photo_hash and \
-                        match.distance(a.photo_hash, b.photo_hash) <= match.PHOTO_MATCH_BITS:
+                if match.same_photo(a, b):
                     edge(a.key, b.key, "photo_match", f"{a.name} and {b.name} use the same photo")
                 same = [k for k, v in a.external_ids.items() if b.external_ids.get(k) == v]
                 if same:
                     edge(a.key, b.key, "external_id_match",
                          f"{a.name} and {b.name} carry the same account number ({same[0]})")
+        for pair in pairs:
+            alike = sum(int(n) for r in pair["reasons"] for n in re.findall(r"\(\+(\d+)\)$", r))
+            if pair["conflicts"] and alike >= 20:  # strangers who share nothing need no line
+                edge(pair["a"], pair["b"], "contradiction",
+                     f"{nodes.get(pair['a'], {}).get('label')} and {nodes.get(pair['b'], {}).get('label')}: "
+                     + "; ".join(pair["conflicts"]))
         if self.name:
             root = "name:" + self.name.casefold()
             node(root, kind="name", label="@" + self.name, hop=0)

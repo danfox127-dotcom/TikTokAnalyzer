@@ -8,19 +8,19 @@
     yours. Every other account with your handle is scored against them. You get what's yours, what's
     taken, what's free, what doesn't match — and a <code>sameAs</code> block for your site's structured
     data, which search engines and AI assistants use to tie your accounts to you.</p>
-  <form id="brand-form" autocomplete="off">
+  <form id="brand-form" autocomplete="off"{% if again %} data-start="1"{% endif %}>
     <div class="form-grid">
       <div class="field"><label for="b-name">Brand name</label>
-        <input id="b-name" name="name" placeholder="Harbor Coffee" maxlength="120"></div>
+        <input id="b-name" name="name" placeholder="Harbor Coffee" maxlength="120" value="{{ again.name if again }}"></div>
       <div class="field"><label for="b-site">Official website</label>
-        <input id="b-site" name="site" placeholder="harbor.coffee" required maxlength="300"></div>
+        <input id="b-site" name="site" placeholder="harbor.coffee" required maxlength="300" value="{{ again.site if again }}"></div>
       <div class="field"><label for="b-handles">Handles</label>
-        <input id="b-handles" name="handles" placeholder="@harborcoffee, @harbor_coffee" required maxlength="300">
+        <input id="b-handles" name="handles" placeholder="@harborcoffee, @harbor_coffee" required maxlength="300" value="{{ again.handles|join(', ') if again }}">
         <small>Up to 5, separated by commas</small></div>
     </div>
     <div class="form-actions">
-      <label class="opt"><input type="radio" name="scope" value="big" checked> Big platforms</label>
-      <label class="opt"><input type="radio" name="scope" value="all"> Everywhere ({{ status.sites }} sites)</label>
+      <label class="opt"><input type="radio" name="scope" value="big"{% if not again or again.scope != 'all' %} checked{% endif %}> Big platforms</label>
+      <label class="opt"><input type="radio" name="scope" value="all"{% if again and again.scope == 'all' %} checked{% endif %}> Everywhere ({{ status.sites }} sites)</label>
       <button class="btn" type="submit" id="b-go">Build report</button>
     </div>
   </form>
@@ -41,6 +41,10 @@
     <div class="chips" id="b-site-links"></div>
   </div>
   <div id="b-report" hidden>
+    <section id="b-changes" class="panel changes" hidden>
+      <p class="title" id="b-changes-title"></p>
+      <ul class="findings" id="b-changes-list"></ul>
+    </section>
     <h2>At a glance</h2>
     <div class="counts" id="b-counts"></div>
     <h2>What to fix</h2>
@@ -62,6 +66,7 @@
     <h2>When your accounts post</h2>
     <div class="panel">
       <p class="sub" id="b-tz-summary"></p>
+      <ul class="evidence" id="b-tz-notes"></ul>
       <div id="b-tz-chart" hidden>
         <div class="clock" id="b-tz-bars"></div>
         <div class="clock-labels" id="b-tz-labels"></div>
@@ -72,6 +77,13 @@
       <p class="sub">Paste this into your home page's <code>&lt;head&gt;</code>. Untick anything that isn't yours.</p>
       <div class="picks" id="b-picks"></div>
       <div class="code"><pre id="b-jsonld"></pre><button class="btn small" type="button" id="b-copy">Copy</button></div>
+    </div>
+    <div class="panel track">
+      <div><p class="title">Watch this brand</p>
+        <p class="sub" id="b-track-note">Keep this report as a starting point. Next time, Footprint tells you what
+          changed: new accounts with your handle, changes to your own profiles, new subdomains, and email or link
+          problems. Only on this computer, and you can stop any time.</p></div>
+      <button class="btn small" type="button" id="b-track">Track changes</button>
     </div>
     <div class="form-actions">
       <a class="btn ghost" id="b-download" href="#">Download report (HTML)</a>
