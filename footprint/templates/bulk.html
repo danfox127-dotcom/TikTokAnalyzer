@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Footprint — many usernames at once{% endblock %}
+{% block body %}
+<section class="hero">
+  <p class="kicker">Bulk search</p>
+  <h1>Many names, <span class="accent">one go</span></h1>
+  <p class="lede">Up to {{ limit }} usernames on the {{ status.big }} big platforms. This only asks whether each name is taken.
+    Click a name afterwards to see who is behind it.</p>
+  <form id="bulk-form" data-limit="{{ limit }}" autocomplete="off">
+    <div class="field"><label for="k-names">Usernames</label>
+      <textarea id="k-names" rows="6" required spellcheck="false" autocapitalize="off" placeholder="One per line, or separated by commas"></textarea></div>
+    <div class="form-actions"><button class="btn" type="submit" id="k-go">Check them</button></div>
+  </form>
+</section>
+<section id="k-out" class="panel" hidden>
+  <div class="watch-head">
+    <p class="sub" id="k-status" aria-live="polite"></p>
+    <button class="btn ghost small" type="button" id="k-csv" hidden>Spreadsheet</button>
+  </div>
+  <div class="scroll-x"><table class="rows">
+    <thead><tr><th>Username</th><th>Found</th><th>Where</th><th>Not found</th><th>Unclear</th></tr></thead>
+    <tbody id="k-rows"></tbody></table></div>
+</section>
+{% endblock %}

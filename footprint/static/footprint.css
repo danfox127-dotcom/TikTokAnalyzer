@@ -323,3 +323,22 @@ footer.foot { color: var(--faint); font-size: 11px; margin-top: 60px; padding-to
 #dm .why { font-size: 11px; color: var(--dim); margin: 10px 0 0; }
 #dm summary { cursor: pointer; font-size: 12.5px; }
 #dm h2 { overflow-wrap: anywhere; }
+
+/* ---------------------------------------------- who is behind the accounts */
+.clues { max-width: 760px; margin-top: 12px; }
+.clues .form-grid { max-width: none; }
+.field textarea { width: 100%; max-width: 760px; background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 10px; font: 15px/1.5 var(--mono); padding: 12px; resize: vertical; }
+.field textarea:focus { border-color: var(--signal); outline: none; box-shadow: 0 0 0 3px var(--signal-glow); }
+.bucket .tiles, #s-tiles { align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); }
+.bucket .tile.found, #s-tiles .tile.found { grid-column: auto; }
+.tile .because { color: var(--green); overflow-wrap: anywhere; }
+.photo-search { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: var(--dim); margin-top: 6px; }
+#p-summary li { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.scroll-x { overflow-x: auto; }
+
+@media print {
+  :root { color-scheme: light; --bg: #fff; --panel: #fff; --panel-2: #fff; --line: #ccc; --ink: #111; --dim: #444; --faint: #666; --signal: #0077a8; }
+  .mast nav, .mast .spacer, .mast .mode, .chip-status, .hero form, .meter, .no-print, #tz, #pivots, #same, .foot,
+  #d-unclear, #d-not_found, #d-cant_exist, #d-skipped, details.drawer:not([open]) { display: none !important; }
+  .tile, .panel { break-inside: avoid; }
+}

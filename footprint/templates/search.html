@@ -16,8 +16,22 @@
         <small>{{ status.big }} · a few seconds</small></label>
       <label class="opt"><input type="radio" name="scope" value="all"> Everywhere
         <small>{{ status.sites }} sites</small></label>
+      <label class="opt"><input type="checkbox" name="similar" value="1"> Try similar names too
+        <small>about 20 s more</small></label>
       <label class="opt"><input type="checkbox" name="nsfw" value="1"> Include adult sites</label>
     </div>
+    <details class="drawer clues" id="clues">
+      <summary>Know something about them? <small>— it separates them from strangers with the same username</small></summary>
+      <div class="body">
+        <div class="form-grid">
+          <div class="field"><label for="c-name">Real name</label><input id="c-name" maxlength="80" placeholder="Sarah Miller"></div>
+          <div class="field"><label for="c-place">Place</label><input id="c-place" maxlength="80" placeholder="Portland"></div>
+          <div class="field"><label for="c-other">Job, website or another account</label>
+            <input id="c-other" maxlength="200" placeholder="ceramics, sarahmakes.com" spellcheck="false" autocapitalize="off">
+            <small>Separate with commas. Used for this search only.</small></div>
+        </div>
+      </div>
+    </details>
   </form>
 </section>
 
@@ -33,12 +47,42 @@
     </div>
   </div>
 
-  <h2>Big platforms</h2>
-  <div id="big" class="tiles"></div>
+  <div id="live">
+    <h2>Big platforms</h2>
+    <div id="big" class="tiles"></div>
 
-  <div id="more-wrap" hidden>
-    <h2>Everywhere else — found</h2>
-    <div id="more" class="tiles"></div>
+    <div id="more-wrap" hidden>
+      <h2>Everywhere else — found</h2>
+      <div id="more" class="tiles"></div>
+    </div>
+  </div>
+
+  <div id="people" hidden>
+    <section class="panel">
+      <div class="watch-head">
+        <div>
+          <p class="title" id="p-title"></p>
+          <p class="sub" id="p-sub"></p>
+        </div>
+        <div class="watch-actions no-print">
+          <button class="btn ghost small" type="button" id="x-pdf">Save as PDF</button>
+          <button class="btn ghost small" type="button" id="x-csv">Spreadsheet</button>
+          <button class="btn ghost small" type="button" id="x-json">Data</button>
+        </div>
+      </div>
+      <ul class="reasons" id="p-summary"></ul>
+    </section>
+    <div id="p-buckets"></div>
+    <section class="panel" id="similar" hidden>
+      <p class="title">Similar usernames</p>
+      <p class="sub" id="s-status"></p>
+      <div class="tiles" id="s-tiles"></div>
+    </section>
+    <section class="panel" id="timeline" hidden>
+      <p class="title">Timeline</p>
+      <p class="sub">When these accounts were made, and when each last posted in public.</p>
+      <ul class="reasons" id="t-rows"></ul>
+    </section>
   </div>
 
   <section id="same" class="panel" hidden>

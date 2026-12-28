@@ -22,9 +22,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import sqlite3
+import string
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import replace, asdict, dataclass
 from typing import AsyncIterator, Optional
 from urllib.parse import urlparse
 
@@ -274,6 +276,37 @@ async def check_one(site: Site, probe: Probe, username: str, client: httpx.Async
                   ms=ms, http_status=code, outcome=outcome)
 
 
+def _nobody() -> str:
+    return "".join(secrets.choice(string.ascii_lowercase) for _ in range(11))
+
+
+async def check_twice(site: Site, probe: Probe, username: str, client: httpx.AsyncClient,
+                      timeout: float = store.DEFAULT_TIMEOUT) -> Result:
+    """:func:`check_one`, but a "found" resting on a single sign has to survive a
+    second question: does the site say the same about a name nobody has?
+
+    The daily health check asks that too, but sites change within a day, and some
+    start answering everyone alike once they suspect a robot.
+    """
+    result = await check_one(site, probe, username, client, timeout)
+    if result.status != "found" or result.confidence != "likely":
+        return result
+    nobody = _nobody()
+    if not probe.accepts(nobody):
+        return result
+    control = await check_one(site, probe, nobody, client, timeout)
+    if control.outcome != "ok":  # busy, perhaps: ask once more, with more patience
+        control = await check_one(site, probe, nobody, client, min(timeout * 2, 12.0))
+    if control.status == "not_found":
+        return replace(result, reason=f"{result.reason}. Asked about a made-up name too, it said no")
+    if control.outcome != "ok":
+        return replace(result, status="unclear", confidence="",
+                       reason=f"It said yes, but that couldn't be double-checked: {control.reason}")
+    why = ("This site says a made-up name exists too, so its yes means nothing" if control.status == "found"
+           else f"Asked about a made-up name too, this site gave no clear answer: {control.reason}")
+    return replace(result, status="unclear", confidence="", reason=why)
+
+
 # ----------------------------------------------------------------- search --
 
 @dataclass
@@ -365,7 +398,7 @@ async def search(username: str, sites: dict[str, Site], client: httpx.AsyncClien
         # The site's own queue first, so waiting on a busy site never holds one
         # of the shared places.
         async with host_gate, gate:
-            return await check_one(p.site, p.probe, username, client, p.timeout)
+            return await check_twice(p.site, p.probe, username, client, p.timeout)
 
     tasks = [asyncio.ensure_future(run(p)) for p in planned if not p.skip]
     timings: list[tuple[str, Optional[int], str]] = []

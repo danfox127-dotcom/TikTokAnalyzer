@@ -683,7 +683,7 @@ async def _report(brand_name: str, handles: list[str], website: Website, sites: 
                                   big=tiers.is_big(site.key), category=site.category)
             yield "result", take(result, linked["username"])
             continue
-        result = await check.check_one(site, probe, linked["username"], client)
+        result = await check.check_twice(site, probe, linked["username"], client)
         yield "result", take(result, linked["username"])
 
     waiting = set(pending) | {task for part, task in registries.items() if part != "subdomains"}

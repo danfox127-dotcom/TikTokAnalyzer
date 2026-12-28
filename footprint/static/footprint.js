@@ -88,7 +88,7 @@
   };
   var PLAIN = {
     confirmed: 'Looks like a real profile, and not like a "no such account" page.',
-    likely: 'No "not found" message — but this site has only one sign to check.'
+    likely: 'Only one sign to check here, but the site did say no to a made-up name.'
   };
   var BAND_WORDS = {
     confirmed: 'Confirmed the same',
@@ -134,7 +134,7 @@
   }
 
   /* The "same person?" scores. Returns false when there's nothing to compare. */
-  function drawMatch(a, searched, main, grid) {
+  function drawMatch(a, searched, main, grid, brief) {
     var sites = Object.keys(a.profiles);
     if (sites.length < 2) return false;
     // The username is only worth showing when it isn't the one searched for.
@@ -145,10 +145,15 @@
     }
     main.textContent = a.main.length > 1
       ? (a.main.every(function (k) { return a.profiles[k].band === 'confirmed'; }) ? 'Confirmed' : 'Very likely')
-        + ' the same person or brand: ' + a.main.map(label).join(' · ')
+        + ' the same person or brand: ' + a.main.map(label).join(' · ') + '.'
       : 'No two accounts here show strong evidence of being the same person.';
     grid.textContent = '';
     sites.sort(function (x, y) { return a.profiles[y].score - a.profiles[x].score; });
+    if (brief) {
+      var all = sites.length;
+      sites = sites.filter(function (s) { return a.profiles[s].band !== 'no_evidence'; });
+      if (all > sites.length) main.textContent += ' ' + count(all - sites.length, 'other account') + ' showed no evidence either way.';
+    }
     sites.forEach(function (s) {
       var m = a.profiles[s];
       var bar = el('div', { class: 'scorebar' }, [el('span')]);
@@ -323,6 +328,46 @@
     return null;
   }
 
+  /* --------------------------------------------------------- saving results */
+  function save(name, type, text) {
+    var a = el('a', { href: URL.createObjectURL(new Blob([text], { type: type })), download: name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }
+
+  /* A bio can start with "=", which a spreadsheet would run as a formula. */
+  function csv(rows) {
+    return '\ufeff' + rows.map(function (row) {
+      return row.map(function (v) {
+        v = String(v === null || v === undefined ? '' : v);
+        if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+        return '"' + v.replace(/"/g, '""') + '"';
+      }).join(',');
+    }).join('\r\n');
+  }
+
+  /* Ordinary links: nothing is sent to a picture search until one is clicked. */
+  function photoSearch(url) {
+    if (!safeHref(url)) return null;
+    var u = encodeURIComponent(url);
+    return el('div', { class: 'photo-search no-print' }, ['Find this photo: '].concat([
+      ['Google', 'https://lens.google.com/uploadbyurl?url=' + u],
+      ['Yandex', 'https://yandex.com/images/search?rpt=imageview&url=' + u],
+      ['TinEye', 'https://tineye.com/search?url=' + u]
+    ].map(function (s) { return el('a', { href: s[1], target: '_blank', rel: 'noopener noreferrer', text: s[0] }); })));
+  }
+
+  var BUCKETS = [
+    ['fits', 'Fits what you know'],
+    ['could', 'Same name — could be them'],
+    ['linked', 'Connected to each other'],
+    ['alone', 'Uses this username, nothing connects it'],
+    ['other', 'Looks like somebody else'],
+    ['bare', 'Name taken, nothing public']
+  ];
+
   /* ---------------------------------------------------------------- search */
   function initSearch() {
     var form = $('#search-form');
@@ -331,6 +376,7 @@
     var pivots = new Pivots();
     var tiles = {}, counts = {};
     var total = 0, answered = 0;
+    var profiles = {}, sorted = null, similar = null;
 
     form.addEventListener('submit', function (e) { e.preventDefault(); start(); });
     if ($('#u').value.trim()) start();
@@ -351,6 +397,10 @@
       pivots.reset();
       $('#hero-name').textContent = '@' + u;
       ['#big', '#more', '#same-grid', '#tz-bars', '#tz-labels'].forEach(function (s) { $(s).textContent = ''; });
+      ['#p-summary', '#p-buckets', '#s-tiles', '#t-rows'].forEach(function (s) { $(s).textContent = ''; });
+      ['#people', '#similar', '#timeline'].forEach(function (s) { $(s).hidden = true; });
+      $('#live').hidden = false;
+      profiles = {}; sorted = null; similar = null;
       ['#more-wrap', '#same', '#tz', '#tz-chart'].forEach(function (s) { $(s).hidden = true; });
       ['unclear', 'not_found', 'cant_exist', 'skipped'].forEach(function (k) {
         var d = $('#d-' + k);
@@ -418,13 +468,126 @@
     }
 
     function onDetails(p) {
+      profiles[p.key] = p;
       var t = tiles[p.site];
       var who = t && $('.who', t);
       if (who) drawWho(who, p);
     }
 
+    /* The site said yes, but the page it points to isn't a profile. */
+    function onDoubt(d) {
+      var t = tiles[d.site];
+      if (t) t.remove();
+      counts.found -= 1;
+      counts.unclear = (counts.unclear || 0) + 1;
+      meter();
+      drawer({ status: 'unclear', name: d.name, reason: d.reason });
+    }
+
+    function card(a) {
+      var own = a.username.toLowerCase() === searched.toLowerCase() && tiles[a.site];
+      if (own) $('.site', own).textContent = a.name;
+      var t = own || el('article', { class: 'tile found' }, [
+        el('div', { class: 'site', text: a.name + ' @' + a.username }),
+        el('a', { href: safeHref(a.url), target: '_blank', rel: 'noopener', text: a.url.replace(/^https?:\/\/(www\.)?/, '') }),
+        el('div', { class: 'who' })
+      ]);
+      t.classList.remove('just');
+      var p = profiles[a.key];
+      if (!own && p) drawWho($('.who', t), p);
+      if (a.bucket !== 'bare' && a.bucket !== 'alone') {
+        a.why.forEach(function (w) { t.appendChild(el('div', { class: 'why because', text: w })); });
+      }
+      if (p) { var s = photoSearch(p.avatar_url); if (s) t.appendChild(s); }
+      return t;
+    }
+
+    function onPeople(d) {
+      sorted = d;
+      var c = d.counts, n = d.accounts.length;
+      if (!n) return;
+      var best = (c.fits || 0) + (c.linked || 0) + (c.could || 0);
+      $('#people').hidden = false;
+      $('#live').hidden = true;
+      $('#p-title').textContent = c.fits ? count(c.fits, 'account') + (c.fits === 1 ? ' fits' : ' fit') + ' what you know'
+        : c.linked ? count(c.linked, 'account') + ' connect to each other'
+        : c.could ? count(c.could, 'account') + ' could be them'
+        : 'Nothing connects these accounts';
+      $('#p-sub').textContent = count(n, 'account') + ' found. A username is often used by many people'
+        + (best < n ? ', so the rest may well be strangers.' : '.')
+        + (d.clued ? '' : ' Add something you know about them above to narrow it down.');
+      d.summary.forEach(function (s) {
+        $('#p-summary').appendChild(el('li', {}, [el('span', { class: 'k', text: s.text }), el('span', { class: 'v', text: 'from ' + s.source })]));
+      });
+      BUCKETS.forEach(function (b) {
+        var rows = d.accounts.filter(function (a) { return a.bucket === b[0]; });
+        if (!rows.length) return;
+        var grid;
+        if (b[0] === 'bare') {
+          grid = el('div', { class: 'chips' }, rows.map(function (a) {
+            return el('a', { href: safeHref(a.url), target: '_blank', rel: 'noopener', title: a.why.join(' '), text: a.name });
+          }));
+        } else {
+          grid = el('div', { class: 'tiles' }, rows.map(card));
+        }
+        var good = b[0] === 'fits' || b[0] === 'could' || b[0] === 'linked';
+        $('#p-buckets').appendChild(good
+          ? el('div', { class: 'bucket' }, [el('h2', { text: b[1] + ' · ' + rows.length }), grid])
+          : el('details', { class: 'drawer bucket', open: b[0] === 'alone' && !best ? '' : null }, [
+            el('summary', {}, [b[1] + ' ', el('span', { class: 'n', text: String(rows.length) })]),
+            el('div', { class: 'body' }, [grid])]));
+      });
+      if (d.timeline.length) {
+        $('#timeline').hidden = false;
+        d.timeline.forEach(function (e) {
+          $('#t-rows').appendChild(el('li', {}, [el('span', { class: 'k', text: e.at }), el('span', { class: 'v', text: e.what })]));
+        });
+      }
+    }
+
+    function onSimilar(s) {
+      similar = s;
+      $('#s-status').textContent = !s.tried.length ? 'There were no similar names to try.'
+        : 'Tried ' + s.tried.map(function (t) { return '@' + t; }).join(', ') + ' on the big platforms. '
+          + count(s.found, 'account') + ' exist' + (s.found === 1 ? 's' : '') + '; '
+          + (s.accounts.length ? s.accounts.length + ' tied to this person:' : 'none could be tied to this person.');
+      s.accounts.forEach(function (a) {
+        $('#s-tiles').appendChild(el('article', { class: 'tile found' }, [
+          el('div', { class: 'site', text: a.name + ' @' + a.username }),
+          a.score ? el('div', { class: 'state', text: (a.score >= 60 ? 'Very likely' : 'Possibly') + ' the same · ' + a.score }) : null,
+          el('a', { href: safeHref(a.url), target: '_blank', rel: 'noopener', text: a.url.replace(/^https?:\/\/(www\.)?/, '') })
+        ].concat(a.why.map(function (w) { return el('div', { class: 'why because', text: w }); }))));
+      });
+    }
+
+    function filename(ext) {
+      return 'footprint-' + searched.replace(/[^\w.-]+/g, '_') + '-' + new Date().toISOString().slice(0, 10) + '.' + ext;
+    }
+    $('#x-csv').addEventListener('click', function () {
+      if (!sorted) return;
+      var words = {};
+      BUCKETS.forEach(function (b) { words[b[0]] = b[1]; });
+      var rows = [['Group', 'Site', 'Username', 'Address', 'Display name', 'Bio', 'Location', 'Joined', 'Last post', 'Links', 'Why']];
+      sorted.accounts.forEach(function (a) {
+        var p = profiles[a.key] || {};
+        rows.push([words[a.bucket], a.name, a.username, a.url, p.display_name, p.bio, p.location,
+          (p.created_at || '').slice(0, 10), (p.last_active || '').slice(0, 10), (p.links || []).join(' '), a.why.join('; ')]);
+      });
+      ((similar || {}).accounts || []).forEach(function (a) {
+        rows.push(['Similar username', a.name, a.username, a.url, a.display_name, '', '', '', '', '', a.why.join('; ')]);
+      });
+      save(filename('csv'), 'text/csv', csv(rows));
+    });
+    $('#x-json').addEventListener('click', function () {
+      if (!sorted) return;
+      save(filename('json'), 'application/json', JSON.stringify({ username: searched, made: new Date().toISOString(),
+        accounts: sorted.accounts.map(function (a) { return Object.assign({}, a, { profile: profiles[a.key] || null }); }),
+        summary: sorted.summary, timeline: sorted.timeline, similar: similar }, null, 2));
+    });
+    $('#x-pdf').addEventListener('click', function () { window.print(); });
+
     function onMatch(a) {
-      if (drawMatch(a, searched, $('#same-main'), $('#same-grid'))) $('#same').hidden = false;
+      if (drawMatch(a, searched, $('#same-main'), $('#same-grid'), true)) $('#same').hidden = false;
     }
 
     function onTimezone(h) {
@@ -462,7 +625,10 @@
       $('#go').disabled = true;
       t0 = performance.now();
       ticker = setInterval(function () { $('#m-time').textContent = ((performance.now() - t0) / 1000).toFixed(1); }, 100);
-      source = new EventSource('/search/stream?u=' + encodeURIComponent(u) + '&scope=' + scope + '&nsfw=' + nsfw);
+      var ask = new URLSearchParams({ u: u, scope: scope, nsfw: nsfw,
+        similar_names: form.querySelector('input[name=similar]').checked ? 1 : 0,
+        name: $('#c-name').value.trim(), place: $('#c-place').value.trim(), other: $('#c-other').value.trim() });
+      source = new EventSource('/search/stream?' + ask);
       var on = function (name, fn) { source.addEventListener(name, function (e) { fn(JSON.parse(e.data)); }); };
       on('start', function (s) {
         total = s.total;
@@ -480,14 +646,81 @@
       on('timezone', onTimezone);
       on('pivot_start', function (s) { $('#m-phase').textContent = 'Following their links…'; pivots.start(s); });
       on('pivot_result', pivots.result);
-      on('pivot_details', pivots.details);
+      on('pivot_details', function (p) { profiles[p.key] = p; pivots.details(p); });
       on('graph', pivots.graph);
+      on('doubt', onDoubt);
+      on('people', onPeople);
+      on('similar_start', function () {
+        $('#similar').hidden = false;
+        $('#people').hidden = false;
+        $('#s-status').textContent = 'Trying similar names…';
+        $('#m-phase').textContent = 'Trying similar names…';
+      });
+      on('similar', onSimilar);
       on('done', function (d) { stop('Done — every site answered in ' + d.searched.toFixed(1) + ' s.'); });
       on('failed', function (f) { stop('Something went wrong: ' + f.message); });
       // The stream ends on its own after "done"; anything else is a dropped
       // connection. Don't let the browser silently start the search again.
       source.onerror = function () { if (source) stop('The connection dropped. Search again to retry.'); };
     }
+  }
+
+  /* ------------------------------------------------------------------ bulk */
+  function initBulk() {
+    var form = $('#bulk-form');
+    if (!form) return;
+    var source = null, rows = [], names = [];
+
+    function status(text) { $('#k-status').textContent = text; }
+    function finish(text) {
+      if (source) source.close();
+      source = null;
+      $('#k-go').disabled = false;
+      status(text);
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      names = $('#k-names').value.split(/[\s,;]+/).map(function (n) { return n.replace(/^@+/, ''); })
+        .filter(function (n, i, all) { return n && all.indexOf(n) === i; });
+      var limit = Number(form.dataset.limit);
+      $('#k-out').hidden = false;
+      if (!names.length || names.length > limit) { status('Give 1 to ' + limit + ' usernames. That was ' + names.length + '.'); return; }
+      if (names.some(function (n) { return /[\/?#]/.test(n); })) { status("A username can't contain slashes, ? or #."); return; }
+      if (source) source.close();
+      rows = [];
+      $('#k-rows').textContent = '';
+      $('#k-csv').hidden = true;
+      $('#k-go').disabled = true;
+      status('Checking ' + count(names.length, 'username') + '…');
+      source = new EventSource('/bulk/stream?u=' + encodeURIComponent(names.join(' ')));
+      source.addEventListener('name', function (e) {
+        var r = JSON.parse(e.data);
+        rows.push(r);
+        status(rows.length + ' of ' + names.length + ' checked…');
+        $('#k-rows').appendChild(el('tr', {}, [
+          el('td', {}, [el('a', { href: '/?u=' + encodeURIComponent(r.username), text: '@' + r.username })]),
+          el('td', { text: String(r.found.length) }),
+          el('td', {}, [el('div', { class: 'chips' }, r.found.map(function (f) {
+            return el('a', { href: safeHref(f.url), target: '_blank', rel: 'noopener', text: f.name });
+          }))]),
+          el('td', { text: String(r.free) }),
+          el('td', { text: String(r.unclear) })
+        ]));
+      });
+      source.addEventListener('done', function () { $('#k-csv').hidden = false; finish('Done. Click a name for the full search.'); });
+      source.addEventListener('failed', function (e) { finish('Something went wrong: ' + JSON.parse(e.data).message); });
+      source.onerror = function () { if (source) finish('The connection dropped. Try again.'); };
+    });
+
+    $('#k-csv').addEventListener('click', function () {
+      var out = [['Username', 'Site', 'Address', 'Certainty']];
+      rows.forEach(function (r) {
+        if (!r.found.length) out.push([r.username, 'none found', '', '']);
+        r.found.forEach(function (f) { out.push([r.username, f.name, f.url, f.confidence]); });
+      });
+      save('footprint-bulk-' + new Date().toISOString().slice(0, 10) + '.csv', 'text/csv', csv(out));
+    });
   }
 
   /* ----------------------------------------------------------------- brand */
@@ -1058,6 +1291,7 @@
     initMode();
     initHealthChip();
     initSearch();
+    initBulk();
     initBrand();
     initLookup();
   });

@@ -50,7 +50,8 @@ Sherlock's records only the "missing" side.
 - **Found · confirmed** — the page looks like a profile, *and* not like a "no
   such account" page.
 - **Found · likely** — no "not found" message, but this site only has one sign
-  to check, so it isn't confirmed.
+  to check, so it isn't confirmed. Footprint asks the same site about a made-up
+  name straight away, and only keeps the hit if the answer to that is no.
 - **Not found** — confirmed or likely, the same way.
 - **Unclear** — a bot wall (Cloudflare and the like), a refusal, a timeout, or a
   page that looks like neither answer. Sherlock calls most of these "found".
@@ -58,6 +59,35 @@ Sherlock's records only the "missing" side.
 - **Can't exist here** — the site doesn't allow names like this one, so it
   wasn't asked.
 - **Set aside** — the daily health check found this site giving wrong answers.
+
+A find is also dropped to **unclear** when the profile's address turns out to show
+an error page, or leads to the site's front page.
+
+## Who is behind the accounts?
+
+A username is often used by many people, so most accounts a search finds belong to
+strangers. Once everything is in, the results are sorted:
+
+- **Fits what you know** — matches a place, job, website or account you gave
+- **Same name, could be them** — matches only the real name you gave
+- **Connected to each other** — very likely the same person (see below)
+- **Uses this username, nothing connects it**
+- **Looks like somebody else** — a different name
+- **Name taken, nothing public**
+
+What you type under **Know something about them?** is used for that search only. It
+isn't saved, though the search address carries it to the program on your computer.
+
+Also on that page:
+
+- a summary and a timeline, each line naming the accounts it came from
+- **Try similar names too**: up to eight variations on the big platforms. Only accounts
+  with something tying them to the person are shown
+- **Find this photo**: links to Google, Yandex and TinEye. The photo's address goes to
+  them only when you click
+- **Save as PDF** (folded lists are left out), **Spreadsheet** (everything) and **Data**
+
+**Bulk** checks up to 25 usernames on the big platforms at once.
 
 ## The daily health check
 
@@ -354,6 +384,7 @@ isn't this computer is refused. Neither is ever needed.
 | `pagedata.py` | Structured data and embedded profiles in a page already downloaded |
 | `gpg.py` | The names and addresses in a public PGP key |
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
+| `people.py`, `similar.py` | Sorts found accounts by person, with the summary and timeline; tries similar usernames |
 | `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports, a brand's last subdomain list, the Watchlist |
 | `health.py` | The daily self-test |
 | `match.py`, `timezone.py` | The same-person score; the time-zone hint, work or free time, schedulers, quiet stretches |

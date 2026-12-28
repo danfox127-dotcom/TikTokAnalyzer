@@ -35,8 +35,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import (brand, check, health, lookup, manifest, match, pagedata, pagefetch, pivot, semantic, store, tiers,
-               watchlist)
+from . import (brand, check, health, lookup, manifest, match, pagedata, pagefetch, people, pivot, semantic, similar,
+               store, tiers, watchlist)
 from . import phone as phone_mod
 from . import profile as profile_mod
 from .timezone import hint as time_hint
@@ -47,6 +47,8 @@ HERE = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 
 DETAILS_WAIT = 25.0
+BULK_LIMIT = 25      # usernames in one bulk search
+BULK_AT_ONCE = 3
 
 
 def _sse(event: str, data) -> str:
@@ -214,7 +216,9 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
 
     @app.get("/search/stream")
     async def search_stream(request: Request, u: str = Query(..., min_length=1, max_length=100),
-                            scope: str = "big", nsfw: int = 0):
+                            scope: str = "big", nsfw: int = 0, similar_names: int = 0,
+                            name: str = Query("", max_length=80), place: str = Query("", max_length=80),
+                            other: str = Query("", max_length=200)):
         st = request.app.state
         username = u.strip().lstrip("@")
         if not username or re.search(r"[\s/?#]", username):
@@ -222,15 +226,22 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
         maybe_health(request)
         big_only = scope != "all"
         planned = check.plan(username, st.sites, st.conn, big_only=big_only, include_nsfw=bool(nsfw))
+        clues = people.Clues(name.strip(), place.strip(), other.strip())
 
         async def events() -> AsyncIterator[str]:
             queue: asyncio.Queue = asyncio.Queue()
             profiles: dict[str, profile_mod.Profile] = {}
             asked: dict[str, str] = {}
+            counts: dict[str, int] = {}
             started = time.monotonic()
 
             async def details(r: check.Result) -> None:
                 p = await profile_mod.fetch(r.site, r.name, username, r.url, st.client)
+                if p.doubt:  # the page itself says there is no such account
+                    counts["found"] -= 1
+                    counts["unclear"] = counts.get("unclear", 0) + 1
+                    await queue.put(("doubt", dict(site=r.site, name=r.name, reason=p.doubt)))
+                    return
                 await match.fingerprint(p, st.client)
                 profiles[p.key] = p
                 await queue.put(("details", p.to_dict()))
@@ -250,7 +261,6 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
 
             async def produce() -> None:
                 tasks: list[asyncio.Task] = []
-                counts: dict[str, int] = {}
                 try:
                     async for r in check.search(username, st.sites, st.client, conn=st.conn,
                                                 big_only=big_only, include_nsfw=bool(nsfw)):
@@ -278,6 +288,14 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                     if meaning:
                         assessment = await compare(everyone, pivoted, meaning)
                     await queue.put(("graph", pivoted.graph(assessment["pairs"])))
+                    sorted_out = people.sort(everyone, assessment, clues)
+                    await queue.put(("people", sorted_out))
+                    if similar_names:
+                        await queue.put(("similar_start", {}))
+                        them = set(sorted_out["them"])
+                        await queue.put(("similar", await similar.find(
+                            username, [p for p in everyone if p.key in them], clues, st.sites, st.client,
+                            st.conn, {p.key for p in everyone})))
                     await queue.put(("done", dict(seconds=round(time.monotonic() - started, 1),
                                                   searched=searched, counts=counts)))
                 except Exception as exc:  # tell the page rather than hang it
@@ -295,6 +313,58 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                     item = await queue.get()
                     if item is None:
                         break
+                    yield _sse(*item)
+            finally:
+                worker.cancel()
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # -------------------------------------------------------------- bulk --
+
+    @app.get("/bulk", response_class=HTMLResponse)
+    async def bulk_page(request: Request):
+        return templates.TemplateResponse(request, "bulk.html", dict(
+            status=status(request), page="bulk", limit=BULK_LIMIT))
+
+    @app.get("/bulk/stream")
+    async def bulk_stream(request: Request, u: str = Query(..., min_length=1, max_length=4000)):
+        """Many usernames on the big platforms, a few at a time. Only the yes/no
+        check: no profiles are read, and nothing is kept."""
+        st = request.app.state
+        names = list(dict.fromkeys(n.lstrip("@") for n in re.split(r"[\s,;]+", u) if n.lstrip("@")))
+        if not names or len(names) > BULK_LIMIT or any(re.search(r"[/?#]", n) or len(n) > 100 for n in names):
+            raise HTTPException(400, f"Give 1 to {BULK_LIMIT} usernames, without slashes, ? or #")
+        maybe_health(request)
+
+        async def events() -> AsyncIterator[str]:
+            queue: asyncio.Queue = asyncio.Queue()
+            gate = asyncio.Semaphore(BULK_AT_ONCE)
+
+            async def one(name: str) -> None:
+                async with gate:
+                    rows = [r async for r in check.search(name, st.sites, st.client, conn=st.conn, big_only=True)]
+                rows.sort(key=lambda r: tiers.rank(r.site))
+                await queue.put(("name", dict(
+                    username=name, unclear=sum(r.status == "unclear" for r in rows),
+                    free=sum(r.status == "not_found" for r in rows),
+                    found=[dict(site=r.site, name=r.name, url=r.url, confidence=r.confidence)
+                           for r in rows if r.status == "found"])))
+
+            async def produce() -> None:
+                results = await asyncio.gather(*(one(n) for n in names), return_exceptions=True)
+                bad = next((r for r in results if isinstance(r, Exception)), None)
+                if bad:
+                    logger.error("bulk search failed", exc_info=bad)
+                    await queue.put(("failed", dict(message=str(bad))))
+                else:
+                    await queue.put(("done", {}))
+                await queue.put(None)
+
+            yield _sse("start", dict(names=names))
+            worker = asyncio.create_task(produce())
+            try:
+                while (item := await queue.get()) is not None:
                     yield _sse(*item)
             finally:
                 worker.cancel()
