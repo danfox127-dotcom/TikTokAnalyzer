@@ -39,7 +39,7 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import httpx
 
-from . import check, match, pagedata, pagefetch, store, tiers
+from . import check, domain_intel, match, pagedata, pagefetch, store, tiers
 from .brand import NOT_PROFILES, _LinkReader, _same_as, profile_from_link
 from .manifest import PLACEHOLDER, Site, site_key
 from .profile import Profile, account_key, emails_in, iso, target_of
@@ -65,7 +65,7 @@ NOT_ACCOUNTS = {"trends", "mail", "posts", "feed", "jobs", "show", "blog", "pric
                 "following", "followers", "settings", "download", "contact", "legal", "careers", "press"}
 
 #: How strong each kind of connection is, for drawing. Not the score.
-WEIGHT = {"keybase_proof": 95, "rel_me_bidirectional": 95, "external_id_match": 95, "direct_link": 40,
+WEIGHT = {"keybase_proof": 95, "rel_me_bidirectional": 95, "external_id_match": 95, "atproto_dns": 95, "direct_link": 40,
           "hub_transitive": 35, "photo_match": 25, "handle_reuse": 5}
 
 
@@ -182,7 +182,7 @@ class Lead:
     url: str
     from_site: str          # who named it, for people: "Linktree", "GitHub"
     via_url: str
-    how: str                # rel=me | sameAs | link
+    how: str                # rel=me | sameAs | link | dns
 
     @property
     def key(self) -> str:
@@ -300,6 +300,7 @@ class Pivot:
         self.pages: list[Page] = []
         self.leads: dict[str, Lead] = {}            # new accounts, first mention of each
         self.mentions: list[tuple[str, Lead]] = []  # (who named it, what it named)
+        self.vouched: list[tuple[str, str, str]] = []  # (page, Bluesky account, the DNS record)
         self.results: dict[str, check.Result] = {}
         self.profiles: list[Profile] = []
 
@@ -379,6 +380,14 @@ class Pivot:
             feed = await pagefetch.get(page.feeds[0], self.web, ("xml", "rss", "atom"))
             if not feed.error:
                 page.post_times = await pagedata.off_the_loop(feed_times, feed.text)
+
+        if page.whose == "named" and not domain_intel.shared_host(host) and "bsky.app" in self.sites:
+            sky = await domain_intel.bluesky(host, self.client)
+            if sky and sky["handle"]:
+                lead = Lead("bsky.app", sky["handle"].removesuffix(".bsky.social"), sky["url"],
+                            page.label, page.url, "dns")
+                self._mention(page.key, lead)
+                self.vouched.append((page.key, lead.key, sky["source"]))
 
     # -- step 3: check the new accounts
 
@@ -499,7 +508,13 @@ class Pivot:
                 if any(match.points_to(link, p) for link in g.rel_me):
                     edge(p.key, g.key, "rel_me_bidirectional",
                          f"{p.name} links to {g.label}, which marks it as its owner's (rel=me)")
+        for page_key, account, source in self.vouched:
+            edge(page_key, account, "atproto_dns", f"{nodes[page_key]['label']} names this Bluesky account "
+                                                    f"in its own records ({source})")
+        vouched = {(page_key, account) for page_key, account, _ in self.vouched}
         for source, lead in self.mentions:
+            if (source, lead.key) in vouched:
+                continue
             who = nodes.get(source, {}).get("label", lead.from_site)
             kind = "hub_transitive" if nodes.get(source, {}).get("link_page") else "direct_link"
             edge(source, lead.key, kind, f"{who} {'lists' if kind == 'hub_transitive' else 'links to'} "

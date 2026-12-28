@@ -170,7 +170,8 @@
   var PROOF = { keybase_proof: 1, rel_me_bidirectional: 1, external_id_match: 1, atproto_dns: 1 };
 
   var KIND = { direct_link: 'Link', hub_transitive: 'On their link page', photo_match: 'Same photo',
-    keybase_proof: 'Signed proof', rel_me_bidirectional: 'Proven link', external_id_match: 'Same account number' };
+    keybase_proof: 'Signed proof', rel_me_bidirectional: 'Proven link', external_id_match: 'Same account number',
+    atproto_dns: 'Proven link' };
 
   function count(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
 
@@ -489,6 +490,7 @@
     var form = $('#brand-form');
     if (!form) return;
     var source = null, report = null, answered = 0, found = 0;
+    var domain = new Domain();
 
     form.addEventListener('submit', function (e) { e.preventDefault(); start(); });
 
@@ -518,6 +520,7 @@
       source = new EventSource('/brand/stream?' + params.toString());
       var on = function (name, fn) { source.addEventListener(name, function (e) { fn(JSON.parse(e.data)); }); };
       on('website', onWebsite);
+      on('domain', domain.show);
       on('result', function (r) {
         answered += 1;
         if (r.status === 'found') found += 1;
@@ -530,15 +533,19 @@
       on('details', function () { $('#b-phase').textContent = 'Reading the public profiles…'; });
       on('report', function (r) {
         $('#b-fill').style.width = '100%';
-        stop('Done.');
+        $('#b-phase').textContent = 'Done.';
+        $('#b-go').disabled = false;
         render(r);
+        if (r.domain.dns && !r.domain.subdomains) domain.wait();
       });
+      on('done', function () { stop(); });
       on('failed', function (f) { stop('Something went wrong: ' + f.message); });
-      source.onerror = function () { if (source) stop('The connection dropped. Build the report again to retry.'); };
+      source.onerror = function () { if (source) stop(report ? 'Done.' : 'The connection dropped. Build the report again to retry.'); };
     }
 
     function onWebsite(w) {
       $('#b-website').hidden = false;
+      domain.reset(w.domain);
       $('#b-site-title').textContent = 'Your website: ' + w.domain;
       var chips = $('#b-site-links');
       chips.textContent = '';
@@ -580,6 +587,8 @@
         var why = row.evidence.length ? el('ul', { class: 'evidence' })
           : el('span', { class: 'why', text: row.reason, title: row.detail && row.detail !== row.reason ? row.detail : null });
         row.evidence.forEach(function (e) { why.appendChild(el('li', { text: e })); });
+        var kept = row.archive && row.archive.archive_url ? el('a', { class: 'why', href: safeHref(row.archive.archive_url),
+          target: '_blank', rel: 'noopener', text: 'Last saved copy, ' + row.archive.last_seen }) : null;
         rows.appendChild(el('tr', {}, [
           el('td', { text: row.name }),
           el('td', {}, [el('div', { class: 'who' }, [
@@ -592,7 +601,7 @@
             ])
           ])]),
           el('td', {}, [el('span', { class: 'pill ' + row.status, text: row.label })]),
-          el('td', {}, [why])
+          el('td', {}, [why, kept])
         ]));
       });
       $('#b-tz-summary').textContent = r.posting.summary;
@@ -695,6 +704,88 @@
     });
   }
 
+  /* What the public records say about a domain, a card per registry. */
+  function Domain() {
+    function card(part, title, kids) {
+      var c = $('#dm-' + part);
+      c.textContent = '';
+      c.appendChild(el('p', { class: 'title', text: title }));
+      kids.forEach(function (k) { if (k) c.appendChild(k); });
+      c.hidden = false;
+    }
+    function facts(rows) {
+      var dl = el('dl', { class: 'factlist' });
+      rows.forEach(function (r) {
+        if (!r[1]) return;
+        dl.appendChild(el('dt', { text: r[0] }));
+        dl.appendChild(el('dd', {}, [r[1]]));
+      });
+      return dl;
+    }
+    function items(list) {
+      var ul = el('ul', { class: 'evidence' });
+      list.forEach(function (t) { ul.appendChild(el('li', { text: t })); });
+      return ul;
+    }
+    function sub(text) { return el('p', { class: 'sub', text: text }); }
+    function out(url, text) { return el('a', { href: safeHref(url), target: '_blank', rel: 'noopener', text: text }); }
+    function age(days) {
+      if (days === null || days === undefined) return '';
+      return days < 60 ? count(days, 'day') : days < 730 ? count(Math.floor(days / 30.44), 'month') : count(Math.floor(days / 365.25), 'year');
+    }
+
+    var TITLES = { registration: 'Registration', dns: 'What it vouches for', technology: 'Built with',
+      archive: 'In the web archive', subdomains: 'Subdomains on public record' };
+    var draw = {
+      registration: function (f) {
+        return [facts([['Registered', f.registered_at], ['Age', age(f.age_days)], ['With', f.registrar],
+          ['Runs to', f.expires_at], ['Read for', f.domain === $('#dm-name').textContent ? '' : f.domain]])].concat((f.warnings || []).map(function (w) {
+          return el('p', { class: 'advice', text: w.title + '. ' + w.detail });
+        }));
+      },
+      dns: function (f) {
+        var b = f.bluesky, kids = [];
+        if (b && b.handle) {
+          kids.push(el('p', {}, ['Bluesky: ', out(b.url, '@' + b.handle), ' ',
+            b.proven ? el('span', { class: 'badge proof', title: b.source, text: 'proven link' }) : null]));
+        }
+        if (f.services.length) {
+          kids.push(sub("Services its owner has proven the domain to. Some may be left over."));
+          kids.push(items(f.services.map(function (s) { return s.name; })));
+        } else if (!kids.length) { kids.push(sub('Its records name no services or accounts.')); }
+        return kids;
+      },
+      technology: function (f) {
+        return f.technologies.length ? [items(f.technologies.map(function (t) {
+          return t.name + (t.version ? ' ' + t.version : '') + ' — ' + t.evidence;
+        }))] : [sub('Nothing recognisable in the home page.')];
+      },
+      archive: function (f) {
+        return f.archive_url ? [facts([['First saved', f.first_seen], ['Last saved', out(f.archive_url, f.last_seen)],
+          ['Months saved', String(f.months)]])] : [sub('The home page has no saved copy.')];
+      },
+      subdomains: function (f) {
+        if (!f.total) return [sub('None in the public certificate log.')];
+        return [sub(count(f.total, 'subdomain') + (f.total > f.names.length ? ', the newest ' + f.names.length + ' shown' : '')
+          + '. Anyone can read this list.' + (f.saved_at ? " From " + f.saved_at + ": the log didn't answer today." : '')),
+          el('details', {}, [el('summary', { text: 'Show them' }), items(f.names.map(function (n) { return n.name; }))])];
+      }
+    };
+
+    this.reset = function (name) {
+      $('#dm').hidden = true;
+      $('#dm-name').textContent = name || 'this domain';
+      Object.keys(TITLES).forEach(function (p) { $('#dm-' + p).hidden = true; });
+    };
+    this.show = function (f) {
+      if (!draw[f.part]) return;
+      $('#dm').hidden = false;
+      card(f.part, TITLES[f.part], (f.checked ? draw[f.part](f) : [sub(f.error || "It didn't answer just now.")])
+        .concat(f.source && f.checked ? [el('p', { class: 'why', text: f.source })] : []));
+    };
+    this.wait = function () { this.show({ part: 'subdomains', error: 'Still waiting for the certificate log. It can take half a minute.' }); };
+  }
+
   /* ---------------------------------------------------------------- lookup */
   var VERDICT_WORDS = {
     protected: 'Protected', partly: 'Partly protected', watching: 'Watching only',
@@ -705,7 +796,7 @@
     var form = $('#lookup-form');
     if (!form) return;
     var source = null, tiles = {}, linkedCount = 0;
-    var pivots = new Pivots();
+    var pivots = new Pivots(), domain = new Domain();
 
     form.addEventListener('submit', function (e) { e.preventDefault(); start(); });
     if ($('#q').value.trim()) start();
@@ -883,6 +974,7 @@
       stop();
       tiles = {}; linkedCount = 0;
       pivots.reset();
+      domain.reset(q.split('@').pop());
       $('#l-run').hidden = false;
       ['#l-mail', '#l-gravatar', '#l-github', '#l-fediverse', '#l-phone', '#l-linked-wrap', '#l-same',
        '#l-handles-wrap', '#l-linked-empty'].forEach(function (s) { $(s).hidden = true; });
@@ -891,6 +983,7 @@
       var on = function (name, fn) { source.addEventListener(name, function (e) { fn(JSON.parse(e.data)); }); };
       on('kind', onKind);
       on('mail', onMail);
+      on('domain', domain.show);
       on('gravatar', onGravatar);
       on('github', onGithub);
       on('fediverse', onFediverse);
@@ -901,7 +994,7 @@
       on('pivot_result', pivots.result);
       on('pivot_details', pivots.details);
       on('graph', pivots.graph);
-      on('handles', onHandles);
+      on('handles', function (h) { onHandles(h); $('#l-phase').textContent = 'Waiting for the last public records…'; });
       on('phone', onPhone);
       on('done', function () { stop('Done.'); });
       on('failed', function (f) { stop('Something went wrong: ' + f.message); });

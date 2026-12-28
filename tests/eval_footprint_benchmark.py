@@ -127,12 +127,14 @@ def run(data: dict | None = None) -> dict:
 
 
 def brands(data: dict | None = None) -> dict:
-    """Which brand accounts and dead links the report gets right today. What each
-    case expects from domain records is checked once Footprint can read them."""
+    """Which brand accounts and dead links the report gets right today. And what
+    the domain's public records are read as."""
+    from footprint import domain_intel
     from footprint.manifest import Site
 
     data = data or load()
     right, wrong = 0, []
+    as_of = datetime.fromisoformat(data["as_of"]).astimezone(timezone.utc)
     for case in data["brands"]:
         keys = set(case["results"])
         sites = {k: Site(key=k, name=k, profile_url=f"https://{k}/{PLACEHOLDER}", probes=()) for k in keys}
@@ -145,7 +147,33 @@ def brands(data: dict | None = None) -> dict:
             results.append(dict(site=site, name=site, username=user, url=url, status=status))
             if status == "found":
                 profiles[(site, user)] = Profile(site=site, name=site, username=user, url=url)
-        report = brand.build(case["name"], [], website, results, profiles)
+        facts, rdap = case["facts"], case["facts"]["rdap"]
+        sky = bool(facts.get("atproto"))
+        domain = {
+            "dns": {"checked": True, "services": domain_intel.services(facts["txt"]), "bluesky": dict(
+                handle=case["domain"], proven=True, source="DNS") if sky else None},
+            "registration": {"checked": bool(rdap), "domain": case["domain"]} | (rdap or {}),
+            "subdomains": {"checked": facts["crtsh"] is not None}}
+        archives = {}
+        for url, copies in facts.get("wayback", {}).items():
+            stamps = domain_intel.parse_captures([["timestamp", "statuscode"]] + copies)
+            archives[url] = dict(archive_url=f"https://web.archive.org/web/{stamps[-1]}/{url}", last_seen=stamps[-1])
+        report = brand.build(case["name"], [], website, results, profiles, now=as_of, domain=domain,
+                             archives=archives)
+        want, records = case["expect"], report["domain"]
+        checks = [("services", sorted(s["name"] for s in records["dns"]["services"]), sorted(want["services"])),
+                  ("warnings", [w["code"] for w in domain_intel.warnings(records, as_of)], want["warnings"]),
+                  ("recovered", [r["site"] for r in report["rows"] if (r.get("archive") or {}).get("archive_url")],
+                   want.get("recovered", [])),
+                  ("bluesky", (records["dns"]["bluesky"] or {}).get("handle"), want.get("bluesky")),
+                  ("unavailable", sorted({"registration": "rdap", "subdomains": "crtsh"}[k] for k in
+                                         ("registration", "subdomains") if not records[k]["checked"]),
+                   sorted(want.get("unavailable", [])))]
+        for what, got, expected in checks:
+            if got == expected:
+                right += 1
+            else:
+                wrong.append(f"{case['id']}: {what} {got}, expected {expected}")
         for status, want in (("confirmed", case["expect"]["confirmed"]), ("dead_link", case["expect"]["dead"])):
             got = sorted(r["site"] for r in report["rows"] if r["status"] == status)
             if got == sorted(want):

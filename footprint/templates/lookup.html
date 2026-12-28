@@ -34,6 +34,8 @@
       <section id="l-mail" class="panel" hidden></section>
     </div>
 
+    {% include "_domain.html" %}
+
     <section id="l-same" class="panel" hidden>
       <p class="title">Do these profiles agree?</p>
       <p class="sub">Beyond how each link is known, this compares what the profiles say about themselves —
@@ -57,8 +59,8 @@
             the way Gravatar lookups always work.</span></li>
           <li><span class="k">GitHub</span><span class="v">Searched for public commits made with the address.</span></li>
           <li><span class="k">The address's domain</span><span class="v">Asked whether it points to a fediverse
-            profile (never big webmail providers), and its public mail records were read — only the domain name
-            is sent for those.</span></li>
+            profile, and its public records were read: mail, registration, certificates and the web archive. Only
+            the domain name is sent for those, and none of it is done for big webmail providers.</span></li>
           <li><span class="k">Pages they link to</span><span class="v">Link pages and personal sites named on those
             profiles were opened, and the accounts they list were checked. One step, no further.</span></li>
           <li><span class="k">Not done</span><span class="v">Trying sign-up or password-reset pages to see whether the

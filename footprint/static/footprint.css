@@ -305,3 +305,8 @@ footer.foot { color: var(--faint); font-size: 11px; margin-top: 60px; padding-to
   .pv-map { display: none; }
   .reasons li { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* domain records */
+#dm .why { font-size: 11px; color: var(--dim); margin: 10px 0 0; }
+#dm summary { cursor: pointer; font-size: 12.5px; }
+#dm h2 { overflow-wrap: anywhere; }

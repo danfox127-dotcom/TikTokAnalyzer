@@ -175,14 +175,35 @@ Give it a brand name, the official website, and up to five handles.
      how many accounts, and what leaked. It's what people find when they search
      your brand's name with "breach". Only the domain is sent, and no key is
      needed.
-5. **When your accounts post**, as a 24-hour chart.
-6. **A ready-to-paste JSON-LD block** with the `sameAs` list. Search engines and
+   - a domain registered less than 180 days ago, or running out within 60
+5. **What the public records say about your domain** (see below). For a profile
+   your website links to that no longer exists, the report also links the last
+   copy the Wayback Machine saved.
+6. **When your accounts post**, as a 24-hour chart.
+7. **A ready-to-paste JSON-LD block** with the `sameAs` list. Search engines and
    AI assistants use it to tie your accounts to your organisation. Untick
    anything that isn't yours before copying.
 
 Download it as a single self-contained HTML file to share. It has no outside
 fonts, scripts or pictures, so it opens the same in an email attachment. You
 can also download the data as JSON.
+
+## What a domain's public records say
+
+The brand report, and Look up for an address on its own domain, ask five public
+records. All are free, none needs a key, and only the domain name is sent.
+
+| Record | What it tells you |
+|---|---|
+| **DNS notes (TXT)** | Services the owner has proven the domain to (Google, Stripe, Zoom…), and the Bluesky account the domain vouches for. Old notes often stay behind, so a service listed may no longer be used |
+| **Registration (RDAP)** | When the domain was registered, when it runs out, and with whom |
+| **Certificates (crt.sh)** | Subdomains that have had a security certificate. The log is public by design, so anyone can see a forgotten test site there |
+| **The Wayback Machine** | When the home page was first and last saved |
+| **The home page itself** | What it's built with, from the page the report already read. The signatures come from [webappanalyzer](https://github.com/enthec/webappanalyzer). Brand report only |
+
+Each answer appears when it arrives. The certificate log is often slow or down:
+the report doesn't wait for it, and falls back to the last good answer, with its
+date. Something that couldn't be asked is never shown as "none".
 
 ## Look up an email address or a phone number
 
@@ -200,7 +221,8 @@ itself.
   hasn't but most of the commits sit in one person's projects, that account is
   shown as *likely*.
 - **The address's own domain** — whether it points the address to a
-  fediverse (Mastodon-style) profile. Big webmail providers are never asked.
+  fediverse (Mastodon-style) profile, and what its public records say (above).
+  Big webmail providers are never asked.
 
 Each linked account is marked **verified** (the owner or the platform proved
 the link) or **likely** (inferred), then read like a search result: public
@@ -255,7 +277,8 @@ Site lists from [Sherlock](https://github.com/sherlock-project/sherlock) (MIT)
 and [WhatsMyName](https://github.com/WebBreacher/WhatsMyName) (CC BY-SA 4.0).
 Breach data from [Have I Been Pwned](https://haveibeenpwned.com/) (CC BY 4.0),
 credited wherever a report shows it.
-They are downloaded to your computer at run time, not copied into this
+Technology signatures from [webappanalyzer](https://github.com/enthec/webappanalyzer)
+(GPL-3.0). They are downloaded to your computer at run time, not copied into this
 repository. Bot-wall fingerprints are Sherlock's.
 
 ## Is the "same person?" score any good?
@@ -289,7 +312,7 @@ computer (nothing uses that one yet). Neither is ever needed.
 | `pagedata.py` | Structured data and embedded profiles in a page already downloaded |
 | `gpg.py` | The names and addresses in a public PGP key |
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
-| `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports |
+| `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports, a brand's last subdomain list |
 | `health.py` | The daily self-test |
 | `match.py`, `timezone.py` | The same-person score, the time-zone hint |
 | `brand.py` | The brand report |
@@ -297,6 +320,8 @@ computer (nothing uses that one yet). Neither is ever needed.
 | `pagefetch.py` | Opens an address from somebody's bio safely |
 | `lookup.py` | Email lookup: Gravatar, GitHub, WebFinger, then profiles and scores |
 | `mailcheck.py` | Can email from a domain be faked? MX, SPF and DMARC via public DNS |
+| `domain_intel.py` | A domain's DNS notes, registration, certificates and web-archive copies |
+| `techstack.py` | What a home page is built with, matched in a separate process with a time limit |
 | `breaches.py` | Has a website had a known data breach? Have I Been Pwned's free catalogue |
 | `phone.py` | What a phone number says about itself, offline |
 | `app.py` | The web app; results stream as Server-Sent Events |

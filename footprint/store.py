@@ -1,11 +1,12 @@
 """Footprint's memory: one SQLite file in ``~/.footprint`` (or ``$FOOTPRINT_HOME``).
 
-It remembers three things between runs:
+It remembers a few things between runs:
 
 - **How fast each site answers.** The last 20 response times per site set
   that site's time limit next time, and put habitual laggards in a slow lane.
 - **Which sites work.** The daily health check's verdict on every recipe.
-- **Brand reports**, so a finished report can be downloaded again.
+- **Brand reports**, so a finished report can be downloaded again, and the last
+  good list of a brand's subdomains, because that registry is often down.
 
 Nothing about the people searched for is kept beyond the reports you make.
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Iterable, Optional
@@ -40,6 +42,13 @@ CREATE TABLE IF NOT EXISTS reports (
     id          TEXT PRIMARY KEY,
     created_at  TEXT NOT NULL,
     data        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS domain_facts (
+    domain  TEXT NOT NULL,
+    part    TEXT NOT NULL,
+    at      REAL NOT NULL,          -- Unix time
+    data    TEXT NOT NULL,
+    PRIMARY KEY (domain, part)
 );
 CREATE TABLE IF NOT EXISTS meta (
     key    TEXT PRIMARY KEY,
@@ -175,3 +184,17 @@ def save_report(conn: sqlite3.Connection, report_id: str, data: dict) -> None:
 def load_report(conn: sqlite3.Connection, report_id: str) -> Optional[dict]:
     row = conn.execute("SELECT data FROM reports WHERE id = ?", (report_id,)).fetchone()
     return json.loads(row["data"]) if row else None
+
+
+# ---------------------------------------------------- a brand's domain records --
+
+def save_domain_facts(conn: sqlite3.Connection, domain: str, part: str, data: dict) -> None:
+    conn.execute("INSERT OR REPLACE INTO domain_facts (domain, part, at, data) VALUES (?, ?, ?, ?)",
+                 (domain, part, time.time(), json.dumps(data)))
+    conn.commit()
+
+
+def load_domain_facts(conn: sqlite3.Connection, domain: str, part: str) -> Optional[tuple[dict, float]]:
+    """``(facts, when they were saved)``, or None."""
+    row = conn.execute("SELECT data, at FROM domain_facts WHERE domain = ? AND part = ?", (domain, part)).fetchone()
+    return (json.loads(row["data"]), row["at"]) if row else None

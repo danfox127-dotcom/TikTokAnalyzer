@@ -97,6 +97,38 @@
   {% endif %}
   {% endif %}
 
+  {% set dm = r.domain or {} %}
+  {% set reg, dns, tech = dm.registration or {}, dm.dns or {}, dm.technology or {} %}
+  {% set arc, subs = dm.archive or {}, dm.subdomains or {} %}
+  {% if reg.checked or dns.checked or tech.checked or arc.checked or subs.checked %}
+  <h2>What the records say about {{ r.brand.domain }}</h2>
+  <table>
+    <tbody>
+    {% if reg.checked %}<tr><td><strong>Registered</strong></td><td>
+      {{ reg.registered_at or 'Date not given' }}{% if reg.registrar %} with {{ reg.registrar }}{% endif %}{% if reg.expires_at %}; runs to {{ reg.expires_at }}{% endif %}
+      <div class="small">{{ reg.source }}{% if reg.domain != r.brand.domain %}, for {{ reg.domain }}{% endif %}</div></td></tr>{% endif %}
+    {% if dns.bluesky and dns.bluesky.handle %}<tr><td><strong>Bluesky</strong></td><td>
+      <a href="https://bsky.app/profile/{{ dns.bluesky.handle }}">@{{ dns.bluesky.handle }}</a>
+      <div class="small">{{ dns.bluesky.source }}</div></td></tr>{% endif %}
+    {% if dns.services %}<tr><td><strong>Services it has been proven to</strong></td><td>
+      {% for s in dns.services %}{{ s.name }}{% if not loop.last %}, {% endif %}{% endfor %}
+      <div class="small">DNS TXT records. Some may be left over from services no longer used.</div></td></tr>{% endif %}
+    {% if tech.technologies %}<tr><td><strong>Built with</strong></td><td>
+      <ul class="ev">{% for t in tech.technologies %}<li>{{ t.name }}{% if t.version %} {{ t.version }}{% endif %} — {{ t.evidence }}</li>{% endfor %}</ul>
+      <div class="small">{{ tech.source }}</div></td></tr>{% endif %}
+    {% if arc.archive_url %}<tr><td><strong>In the web archive</strong></td><td>
+      <a href="{{ arc.archive_url }}">{{ arc.first_seen }} to {{ arc.last_seen }}</a>
+      <div class="small">{{ arc.source }}</div></td></tr>{% endif %}
+    </tbody>
+  </table>
+  {% if subs.checked %}
+    <p><strong>Exposed subdomains (Certificate Transparency)</strong></p>
+    <p class="small">{{ subs.total }} on public record{% if subs.total > subs.names|length %}; the {{ subs.names|length }} with the newest certificates are listed{% endif %}.
+      Anyone can read this list, so check that nothing here should be private or is long forgotten.{% if subs.saved_at %} From {{ subs.saved_at }}: the log didn't answer today.{% endif %}</p>
+    {% if subs.names %}<p class="small">{% for n in subs.names %}{{ n.name }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% endif %}
+  {% endif %}
+
   <h2>Platform by platform</h2>
   <table>
     <thead><tr><th>Platform</th><th>Account</th><th>Verdict</th><th>Why</th></tr></thead>
@@ -112,7 +144,8 @@
           </div></div></td>
         <td><span class="pill {{ row.status }}">{{ row.label }}</span></td>
         <td>{% if row.evidence %}<ul class="ev">{% for e in row.evidence %}<li>{{ e }}</li>{% endfor %}</ul>
-            {% else %}<span class="small">{{ row.reason }}</span>{% endif %}</td>
+            {% else %}<span class="small">{{ row.reason }}</span>{% endif %}
+            {% if row.archive and row.archive.archive_url %}<div class="small"><a href="{{ row.archive.archive_url }}">Last saved copy, {{ row.archive.last_seen }}</a> (Wayback Machine)</div>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

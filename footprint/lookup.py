@@ -13,6 +13,9 @@
   which never answer and shouldn't be told about the address.
 - **The domain's mail records** -- whether email from it can be faked
   (:mod:`footprint.mailcheck`). Only the domain is sent.
+- **The domain's other public records** -- its age, the services it vouches for,
+  its subdomains (:mod:`footprint.domain_intel`). Again only the domain, and
+  never for webmail.
 
 Every account found is then read like any search result (public profile
 details, photo fingerprint) and scored for "same person?" with
@@ -39,7 +42,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import mailcheck, match, pagefetch, phone, pivot
+from . import domain_intel, mailcheck, match, pagefetch, phone, pivot
 from .brand import profile_from_link
 from .manifest import USER_AGENT, Site
 from .profile import Profile
@@ -274,6 +277,19 @@ def _linked(url: str, source: str, sites: dict[str, Site]) -> dict:
 
 async def run(query: str, sites: dict[str, Site], client: httpx.AsyncClient, *,
               web: Optional[httpx.AsyncClient] = None, conn=None) -> AsyncIterator[tuple[str, dict]]:
+    """A whole lookup, as :func:`_accounts` streams it, plus a ``domain`` event as each
+    registry answers for an address on its own domain. Still ``done`` last."""
+    events = _accounts(query, sites, client, web=web, conn=conn)
+    q = (query or "").strip().lower()
+    domain = q.rsplit("@", 1)[-1]
+    if kind(q) == "email" and not webmail(domain):
+        events = domain_intel.alongside(events, domain, client)
+    async for event in events:
+        yield event
+
+
+async def _accounts(query: str, sites: dict[str, Site], client: httpx.AsyncClient, *,
+                    web: Optional[httpx.AsyncClient] = None, conn=None) -> AsyncIterator[tuple[str, dict]]:
     """A whole lookup as a stream of ``(event, data)`` for the page to show live.
 
     Events: ``kind``; for a phone, ``phone``; for an email, ``mail``,
