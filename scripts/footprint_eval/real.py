@@ -23,6 +23,7 @@ import hashlib
 import itertools
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -101,8 +102,9 @@ def pairs(data: dict, final: bool) -> list[tuple[bool, profile.Profile, profile.
 
 def score(data: dict, final: bool) -> tuple[dict, list[str]]:
     outcomes, wrong = [], []
+    when = datetime.fromisoformat(data["collected_at"])  # so an account's age doesn't change between runs
     for same, a, b in pairs(data, final):
-        pair = match.score(a, b)
+        pair = match.score(a, b, match.Context(now=when))
         called = pair.score >= match.VERY_LIKELY
         outcomes.append((same, called))
         if same != called:

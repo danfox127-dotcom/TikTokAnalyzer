@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Footprint — watchlist{% endblock %}
+{% block body %}
+<section class="hero">
+  <p class="kicker">Watchlist</p>
+  <h1>What <span class="accent">changed</span>?</h1>
+  <p class="lede">Brands you chose to track: yours, a client's, or your own site and accounts. Footprint compares
+    each new report with the last one. It checks when you ask, not by itself.</p>
+</section>
+{% for w in rows %}
+<section class="panel watch">
+  <div class="watch-head">
+    <div>
+      <p class="title">{{ w.name or w.domain }}</p>
+      <p class="sub">{{ w.domain }} · {% for h in w.handles %}@{{ h }}{% if not loop.last %}, {% endif %}{% endfor %}
+        · tracked since {{ w.created_at[:10] }} · last checked {{ w.looks[0].at[:10] if w.looks else 'never' }}</p>
+    </div>
+    <div class="watch-actions">
+      <a class="btn small" href="/brand?watch={{ w.id }}">Check now</a>
+      <form method="post" action="/watchlist/{{ w.id }}/stop">
+        <button class="btn ghost small" type="submit" title="Forgets everything this tracking kept">Stop tracking</button></form>
+    </div>
+  </div>
+  {% for look in w.looks if look.changes %}
+    {% if loop.index <= 5 %}
+    <h2>{{ look.at[:10] }} <a class="why" href="/brand/report/{{ look.report }}">Open the report</a></h2>
+    <ul class="findings">
+      {% for c in look.changes %}<li class="{{ c.level }}"><div class="t">{{ c.title }}</div>{% if c.detail %}<div class="d">{{ c.detail }}</div>{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  {% else %}
+    <p class="sub">{% if w.looks|length > 1 %}Checked {{ w.looks|length }} times. Nothing has changed.{% else %}This is the starting point. Changes show up from the next check on.{% endif %}</p>
+  {% endfor %}
+</section>
+{% else %}
+<section class="panel">
+  <p class="title">Nothing tracked yet</p>
+  <p class="sub">Build a <a href="/brand">brand report</a>, then press “Track changes” at the end of it.</p>
+</section>
+{% endfor %}
+{% endblock %}

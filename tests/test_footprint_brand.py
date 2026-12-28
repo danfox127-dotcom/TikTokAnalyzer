@@ -319,3 +319,34 @@ class TestRun:
         row, = dict(events)["report"]["rows"]
         assert (row["status"], row["username"]) == ("confirmed", "company/harbor")
         assert not person.called
+
+
+class TestImpersonators:
+    NOW = datetime(2026, 12, 28, tzinfo=timezone.utc)
+
+    def _build(self, ours, theirs):
+        website = Website(url="https://harbor.coffee/", domain="harbor.coffee")
+        website.profiles = [dict(site="instagram.com", username="harbor", url="https://instagram.com/harbor", how="link")]
+        profiles = {("instagram.com", "harbor"): _profile("instagram.com", "harbor", created_at=ours),
+                    ("tiktok.com", "harbor"): _profile("tiktok.com", "harbor", created_at=theirs)}
+        report = build("Harbor", ["harbor"], website, [_result(s, u, "found") for s, u in profiles], profiles, now=self.NOW)
+        row = next(r for r in report["rows"] if r["site"] == "tiktok.com")
+        return row, [f["title"] for f in report["findings"]]
+
+    def test_a_weeks_old_account_beside_an_old_brand(self):
+        row, findings = self._build("2015-01-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00")
+        assert row["impersonator_risk"] == "high" and "made 27 days ago" in row["evidence"][-1]
+        assert "A new account may be impersonating you" in findings
+
+    @pytest.mark.parametrize("ours,theirs", [
+        ("2026-06-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00"),  # a new brand: everything is new
+        ("2015-01-01T00:00:00+00:00", "2020-12-01T00:00:00+00:00"), (None, "2026-12-01T00:00:00+00:00")])
+    def test_not_otherwise(self, ours, theirs):
+        row, findings = self._build(ours, theirs)
+        assert "impersonator_risk" not in row
+        assert "A new account may be impersonating you" not in findings
+
+
+def test_a_sign_in_page_is_not_an_account():
+    sites = {"gitlab.com": _site("gitlab.com", "https://gitlab.com/{account}")}
+    assert profile_from_link("https://gitlab.com/users/sign_in", sites) is None

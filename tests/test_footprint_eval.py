@@ -36,6 +36,19 @@ def test_the_score_never_falls_below_where_it_started():
         assert result[name] >= floor, result
 
 
+def test_the_new_scoring_passes_the_gate():
+    result = bench.run()["very_likely"]
+    for name, floor in bench.GATE.items():
+        assert result[name] >= floor, result
+
+
+def test_nothing_against_the_evidence_reaches_proof():
+    """Only a proof says "confirmed", and never about two different people."""
+    for row in bench.run()["rows"]:
+        if row["score"] >= match.CONFIRMED:
+            assert row["same"] and "(proof)" in row["reasons"][0], row
+
+
 def test_brand_accounts_and_dead_links():
     assert bench.brands()["wrong"] == []
 

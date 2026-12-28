@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="/static/footprint.css?v=3">
-<script src="/static/footprint.js?v=3" defer></script>
+<link rel="stylesheet" href="/static/footprint.css?v=4">
+<script src="/static/footprint.js?v=4" defer></script>
 </head>
 <body data-page="{{ page }}">
 <div class="wrap">
@@ -20,6 +20,7 @@
     <a href="/"{% if page == 'search' %} class="on" aria-current="page"{% endif %}>Search</a>
     <a href="/lookup"{% if page == 'lookup' %} class="on" aria-current="page"{% endif %}>Look up</a>
     <a href="/brand"{% if page == 'brand' %} class="on" aria-current="page"{% endif %}>Brand report</a>
+    <a href="/watchlist"{% if page == 'watchlist' %} class="on" aria-current="page"{% endif %}>Watchlist</a>
     <a href="/health"{% if page == 'health' %} class="on" aria-current="page"{% endif %}>Site health</a>
   </nav>
   <span class="spacer"></span>
@@ -46,7 +47,7 @@
   Site lists from <a href="https://github.com/sherlock-project/sherlock">Sherlock</a> (MIT) and
   <a href="https://github.com/WebBreacher/WhatsMyName">WhatsMyName</a> (CC BY-SA 4.0), downloaded
   to this computer. Footprint reads only what platforms show anyone, never signs in, and keeps
-  nothing about the people you look up beyond the brand reports you make.
+  nothing about the people you look up beyond the brand reports you make and the brands you track.
 </footer>
 </div>
 </body>

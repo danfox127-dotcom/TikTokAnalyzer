@@ -188,7 +188,7 @@ details.drawer .body { padding: 0 14px 14px; }
 .match-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--panel-2); min-width: 0; }
 .match-card .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .match-card .band { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
-.band.very_likely { color: var(--green); }
+.band.confirmed, .band.very_likely { color: var(--green); }
 .band.possibly { color: var(--amber); }
 .band.no_evidence { color: var(--faint); }
 .match-card ul { margin: 8px 0 0; padding-left: 16px; font-size: 11.5px; color: var(--dim); }
@@ -285,6 +285,16 @@ footer.foot { color: var(--faint); font-size: 11px; margin-top: 60px; padding-to
 .pv-status:empty { display: none; }
 .badge.via { color: var(--dim); text-transform: none; letter-spacing: 0; font-size: 11px; overflow-wrap: anywhere; }
 .badge.proof { color: var(--green); }
+.badge.risk { color: var(--red); margin-top: 6px; }
+.match-card li.against { color: var(--amber); }
+.match-card li.proof { color: var(--green); }
+.track, .watch-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.track .btn { flex: none; }
+.track .btn:disabled { cursor: default; }
+.changes { border-color: var(--signal); }
+.watch { margin-top: 16px; }
+.watch-actions { display: flex; gap: 8px; flex: none; }
+.watch-actions .btn { display: inline-block; text-decoration: none; }
 .pv-map { margin: 18px 0 0; }
 .pv-map svg { display: block; width: 100%; height: auto; }
 .pv-map .node rect { fill: var(--panel-2); stroke: var(--line); }
@@ -300,9 +310,12 @@ footer.foot { color: var(--faint); font-size: 11px; margin-top: 60px; padding-to
 .pv-legend .k::before { content: ""; display: inline-block; width: 22px; margin-right: 8px; vertical-align: middle; border-top: 2px solid var(--signal); }
 .pv-legend .proof::before { border-top: 3px solid var(--green); }
 .pv-legend .photo::before { border-top: 2px dashed var(--amber); }
+.pv-map .edge.conflict { stroke: var(--red); stroke-dasharray: 2 4; opacity: .9; }
+.pv-legend .conflict::before { border-top: 2px dotted var(--red); }
 .reasons .k, .reasons .v { overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 640px) {
   .pv-map { display: none; }
+  .track, .watch-head { flex-direction: column; }
   .reasons li { grid-template-columns: 1fr; gap: 2px; }
 }
 

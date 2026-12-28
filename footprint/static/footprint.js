@@ -91,6 +91,7 @@
     likely: 'No "not found" message — but this site has only one sign to check.'
   };
   var BAND_WORDS = {
+    confirmed: 'Confirmed the same',
     very_likely: 'Very likely the same', possibly: 'Possibly the same', no_evidence: 'No evidence'
   };
 
@@ -143,7 +144,8 @@
       return p.name + (p.username.toLowerCase() === (searched || '').toLowerCase() ? '' : ' @' + p.username);
     }
     main.textContent = a.main.length > 1
-      ? 'Very likely the same person or brand: ' + a.main.map(label).join(' · ')
+      ? (a.main.every(function (k) { return a.profiles[k].band === 'confirmed'; }) ? 'Confirmed' : 'Very likely')
+        + ' the same person or brand: ' + a.main.map(label).join(' · ')
       : 'No two accounts here show strong evidence of being the same person.';
     grid.textContent = '';
     sites.sort(function (x, y) { return a.profiles[y].score - a.profiles[x].score; });
@@ -152,7 +154,9 @@
       var bar = el('div', { class: 'scorebar' }, [el('span')]);
       bar.firstChild.style.width = m.score + '%';
       var reasons = el('ul');
-      m.reasons.concat(m.notes || []).forEach(function (r) { reasons.appendChild(el('li', { text: r })); });
+      m.reasons.concat(m.notes || []).forEach(function (r) {
+        reasons.appendChild(el('li', { class: / \(\u2212\d+\)$/.test(r) ? 'against' : / \(proof\)$/.test(r) ? 'proof' : null, text: r }));
+      });
       if (!m.reasons.length && !(m.notes || []).length) reasons.appendChild(el('li', { text: 'Nothing on the profile links it to the others.' }));
       grid.appendChild(el('div', { class: 'match-card' }, [
         el('div', { class: 'head' }, [
@@ -171,7 +175,7 @@
 
   var KIND = { direct_link: 'Link', hub_transitive: 'On their link page', photo_match: 'Same photo',
     keybase_proof: 'Signed proof', rel_me_bidirectional: 'Proven link', external_id_match: 'Same account number',
-    atproto_dns: 'Proven link' };
+    atproto_dns: 'Proven link', contradiction: "Doesn't fit" };
 
   function count(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
 
@@ -292,7 +296,7 @@
         var mid = (a.x + BOX + b.x) / 2;
         d = 'M' + (a.x + BOX) + ' ' + a.y + ' C' + mid + ' ' + a.y + ' ' + mid + ' ' + b.y + ' ' + b.x + ' ' + b.y;
       }
-      lines.appendChild(s('path', { d: d, 'class': 'edge ' + (PROOF[e.kind] ? 'proof' : e.kind === 'photo_match' ? 'photo' : 'link') },
+      lines.appendChild(s('path', { d: d, 'class': 'edge ' + (PROOF[e.kind] ? 'proof' : e.kind === 'photo_match' ? 'photo' : e.kind === 'contradiction' ? 'conflict' : 'link') },
         [s('title', { text: e.reason })]));
     });
     Object.keys(at).forEach(function (id) {
@@ -427,6 +431,7 @@
       if (!h.posts) return;
       $('#tz').hidden = false;
       $('#tz-summary').textContent = h.summary;
+      $('#tz-note').textContent = h.automation === 'organic' ? '' : h.automation_note;
       if (h.offset !== null && h.offset !== undefined) {
         $('#tz-chart').hidden = false;
         $('#tz-n').textContent = h.posts + ' public posts on ' + h.platforms.join(', ');
@@ -512,6 +517,7 @@
       $('#b-run').hidden = false;
       $('#b-report').hidden = true;
       $('#b-website').hidden = true;
+      $('#b-changes').hidden = true;
       $('#b-answered').textContent = '0';
       $('#b-found').textContent = '0';
       $('#b-fill').style.width = '5%';
@@ -538,10 +544,49 @@
         render(r);
         if (r.domain.dns && !r.domain.subdomains) domain.wait();
       });
+      on('changes', changes);
       on('done', function () { stop(); });
       on('failed', function (f) { stop('Something went wrong: ' + f.message); });
       source.onerror = function () { if (source) stop(report ? 'Done.' : 'The connection dropped. Build the report again to retry.'); };
     }
+
+    function finding(f) {
+      return el('li', { class: f.level }, [el('div', { class: 't', text: f.title }), f.detail ? el('div', { class: 'd', text: f.detail }) : null]);
+    }
+
+    /* A brand on the Watchlist: what is different from last time. */
+    function changes(c) {
+      var list = $('#b-changes-list');
+      $('#b-changes-title').textContent = c.since ? 'Changes since ' + c.since.slice(0, 10) : 'Changes';
+      list.textContent = '';
+      (c.changes.length ? c.changes : [c.error ? { level: 'warn', title: c.error } : { level: 'good', title: 'Nothing has changed.' }])
+        .forEach(function (f) { list.appendChild(finding(f)); });
+      $('#b-changes').hidden = false;
+    }
+
+    function tracked(yes) {
+      var button = $('#b-track');
+      button.disabled = yes;
+      button.textContent = yes ? 'Tracking' : 'Track changes';
+      if (yes) {
+        var note = $('#b-track-note');
+        note.textContent = 'Tracked on this computer. Check again, or stop, on your ';
+        note.appendChild(el('a', { href: '/watchlist', text: 'Watchlist' }));
+        note.appendChild(document.createTextNode('.'));
+      }
+    }
+
+    $('#b-track').addEventListener('click', function () {
+      var button = this;
+      button.disabled = true;
+      fetch('/watchlist/track/' + encodeURIComponent(report.id), { method: 'POST' }).then(function (r) {
+        if (r.ok) { tracked(true); return null; }
+        return r.json().then(function (e) { throw new Error(e.detail); });
+      }).catch(function (e) {
+        button.disabled = false;
+        $('#b-track-note').textContent = "Couldn't start tracking: " + e.message;
+      });
+    });
 
     function onWebsite(w) {
       $('#b-website').hidden = false;
@@ -576,7 +621,7 @@
       var findings = $('#b-findings');
       findings.textContent = '';
       (r.findings.length ? r.findings : [{ level: 'good', title: 'Nothing to fix that this report can see.' }]).forEach(function (f) {
-        findings.appendChild(el('li', { class: f.level }, [el('div', { class: 't', text: f.title }), f.detail ? el('div', { class: 'd', text: f.detail }) : null]));
+        findings.appendChild(finding(f));
       });
       contact(r);
       var rows = $('#b-rows');
@@ -600,11 +645,16 @@
               moreAbout(p)
             ])
           ])]),
-          el('td', {}, [el('span', { class: 'pill ' + row.status, text: row.label })]),
+          el('td', {}, [el('span', { class: 'pill ' + row.status, text: row.label }),
+            row.impersonator_risk ? el('span', { class: 'badge risk', text: 'may be a fake' }) : null]),
           el('td', {}, [why, kept])
         ]));
       });
+      tracked(r.tracked);
       $('#b-tz-summary').textContent = r.posting.summary;
+      var notes = $('#b-tz-notes');
+      notes.textContent = '';
+      [r.posting.rhythm_note, r.posting.automation_note].forEach(function (t) { if (t) notes.appendChild(el('li', { text: t })); });
       if (r.posting.posts >= 30) {
         $('#b-tz-chart').hidden = false;
         drawClock($('#b-tz-bars'), $('#b-tz-labels'), r.posting);
@@ -702,6 +752,8 @@
         sel.addRange(range);
       });
     });
+
+    if (form.hasAttribute('data-start')) start();  // "Check now" on the Watchlist
   }
 
   /* What the public records say about a domain, a card per registry. */

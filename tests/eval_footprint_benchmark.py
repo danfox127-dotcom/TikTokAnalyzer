@@ -18,6 +18,7 @@ necessary, not sufficient. ``scripts/footprint_eval`` scores real accounts.
 from __future__ import annotations
 
 import argparse
+import copy
 import dataclasses
 import io
 import json
@@ -28,8 +29,8 @@ from typing import Iterable
 
 from PIL import Image, ImageDraw, ImageOps
 
-from footprint import brand, match
-from footprint.manifest import PLACEHOLDER
+from footprint import brand, match, pivot
+from footprint.manifest import PLACEHOLDER, Site
 from footprint.profile import Profile
 
 FIXTURE = Path(__file__).parent / "fixtures" / "footprint_eval.json"
@@ -85,18 +86,41 @@ def post_times(recipe: dict, as_of: datetime) -> list[str]:
 def profile_of(spec: dict, as_of: datetime) -> Profile:
     """The case as a Profile. Evidence Profile has no field for yet is left out,
     so the fixture doesn't change as Footprint learns to read more."""
-    data = {k: v for k, v in spec.items() if k in FIELDS}
+    data = copy.deepcopy({k: v for k, v in spec.items() if k in FIELDS})
     p = Profile(name=spec["site"], url=f"https://{spec['site']}/{spec['username']}", **data)
     if "photo" in spec:
-        p.photo_hash = match.dhash(picture(spec["photo"]["seed"], spec["photo"]["edit"]))
+        p.photo_hashes = match.photo_hashes(picture(spec["photo"]["seed"], spec["photo"]["edit"]))
+        p.photo_hash = p.photo_hashes.get("dhash")
+    for proof in p.verified_proofs:
+        if proof["source"] == "Keybase":  # the fixture names the platform proven; Footprint, the prover
+            proof["type"] = "keybase"
     if "awake" in spec:
         p.post_times = post_times(spec["awake"], as_of)
     return p
 
 
 def judge(case: dict, as_of: datetime) -> match.Pair:
-    """What Footprint says about one pair. The one place to pass new evidence in."""
-    return match.score(profile_of(case["a"], as_of), profile_of(case["b"], as_of))
+    """What Footprint says about one pair, given what a search would have collected."""
+    a, b = profile_of(case["a"], as_of), profile_of(case["b"], as_of)
+    # rel=me both ways: the check Mastodon does itself, and marks as verified.
+    for one, two, spec, other in ((a, b, case["a"], case["b"]), (b, a, case["b"], case["a"])):
+        if one.site == "mastodon.social" and other.get("rel_me") and any(
+                match.points_to(link, one) for link in other["rel_me"]):
+            for link in spec.get("rel_me", []):
+                if match.points_to(link, two):
+                    one.prove("rel_me", link, "mastodon.social checked that this page links back")
+    sites = {s: Site(key=s, name=s, profile_url=url, probes=()) for s, url in {
+        "instagram.com": f"https://instagram.com/{PLACEHOLDER}", "tiktok.com": f"https://www.tiktok.com/@{PLACEHOLDER}",
+        "youtube.com": f"https://youtube.com/@{PLACEHOLDER}", "github.com": f"https://github.com/{PLACEHOLDER}",
+        "mastodon.social": f"https://mastodon.social/@{PLACEHOLDER}"}.items()}
+    # The pages go through the code that reads them in a search.
+    follow = pivot.Pivot([a, b], sites, None, web=None)
+    for spec in case.get("pages", []):
+        page = pivot.Page(spec["url"], pivot.link_page(spec["url"]), rel_me=spec.get("rel_me", []), links=spec["links"])
+        page.linked_from = [p for p in (a, b) if match.link_key(page.url) in map(match.link_key, p.links)]
+        follow.take(page, page.url)
+        follow.pages.append(page)
+    return match.score(a, b, match.Context(pages=follow.listings(), now=as_of))
 
 
 # ------------------------------------------------------------------ scoring --
@@ -130,7 +154,6 @@ def brands(data: dict | None = None) -> dict:
     """Which brand accounts and dead links the report gets right today. And what
     the domain's public records are read as."""
     from footprint import domain_intel
-    from footprint.manifest import Site
 
     data = data or load()
     right, wrong = 0, []

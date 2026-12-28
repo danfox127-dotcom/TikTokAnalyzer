@@ -202,7 +202,7 @@ class TestScore:
         a = _p("instagram.com", display_name="Marisol Reyes", links=["https://linktr.ee/marisol"])
         b = _p("tiktok.com", display_name="Marisol Reyes", links=["linktr.ee/marisol/"])
         pair = match.score(a, b)
-        assert pair.score == 40 and pair.band == "possibly"
+        assert pair.score == 60 and pair.band == "very_likely"  # page 35, name on top of it 25
         assert any("linktr.ee/marisol" in r for r in pair.reasons)
 
     def test_a_bare_platform_link_proves_nothing(self):
@@ -221,7 +221,7 @@ class TestScore:
         b = _p("bsky.app", bio="sourdough experiments + weeknight recipes. braising forever",
                location="brooklyn", photo_hash="f0f0f0f0f0f0f0f1")
         pair = match.score(a, b)
-        assert pair.score == 40  # photo 25 + bio 10 + location 5
+        assert pair.score == 50  # photo 25 + most of the bio 20 + location 5
         assert any("Profile photos match" in r for r in pair.reasons)
 
     def test_different_locations_are_noted_not_penalised(self):

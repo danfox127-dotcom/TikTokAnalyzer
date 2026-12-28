@@ -230,7 +230,7 @@ def test_a_framed_photo_keeps_its_fingerprint():
         a, b = (imagehash.hex_to_multihash(h["crop"]).segment_hashes for h in (a, b))
         return min(x - y for x in a for y in b)
     whole, framed, other = (match.photo_hashes(picture(*a)) for a in ((2,), (2, "border"), (9,)))
-    assert set(whole) == {"dhash", "phash", "crop"}
+    assert set(whole) == {"dhash", "windows", "phash", "crop"}
     # Eight bits, not the package's own rule: that one matches some different pictures.
     assert closest(whole, framed) <= 8 < closest(whole, other)
 

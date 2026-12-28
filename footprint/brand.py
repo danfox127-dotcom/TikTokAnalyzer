@@ -39,15 +39,16 @@ from urllib.parse import unquote, urljoin, urlparse
 import httpx
 
 from . import breaches as breach_check
-from . import check, domain_intel, mailcheck, match, phone, store, techstack, tiers
+from . import check, domain_intel, mailcheck, match, phone, store, techstack, tiers, watchlist
 from .manifest import PLACEHOLDER, USER_AGENT, Site, site_key
-from .profile import Profile
+from .profile import Profile, account_key
 from .profile import fetch as fetch_profile
 from .timezone import hint as time_hint
 
 logger = logging.getLogger(__name__)
 
 DORMANT_AFTER = timedelta(days=180)
+ESTABLISHED_DAYS = 730      # the brand's own accounts, on average, for a new one to stand out
 
 # First path segments that are never a username.
 NOT_PROFILES = {"share", "sharer", "intent", "hashtag", "watch", "explore", "search", "home",
@@ -165,7 +166,7 @@ def profile_from_link(link: str, sites: dict[str, Site]) -> Optional[tuple[str, 
     parts = [p for p in path.split("/") if p]
     first = parts[0].lower() if parts else ""
     if first in BEFORE_NAME | OWN_KIND:
-        if len(parts) < 2:
+        if len(parts) < 2 or parts[1].lstrip("@").lower() in NOT_PROFILES:  # gitlab.com/users/sign_in
             return None
         return key, f"{first}/{parts[1]}" if first in OWN_KIND else parts[1].lstrip("@")
     if parts and parts[0].lstrip("@").lower() not in NOT_PROFILES:
@@ -309,6 +310,7 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
     now = now or datetime.now(timezone.utc)
     primary = handles[0] if handles else ""
     me = _website_profile(website, brand_name)
+    facts = match.Context(now=now)
 
     # 1. What is confirmed ours.
     rows: list[dict] = []
@@ -340,10 +342,10 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
                 for other in confirmed + [me]:
                     if p is None or other is p:
                         continue
-                    pair = match.score(p, other)
+                    pair = match.score(p, other, facts)
                     if pair.score > best.score:
                         best = pair
-                status = {"very_likely": "probably", "possibly": "possibly"}.get(best.band, "taken")
+                status = {"confirmed": "confirmed", "very_likely": "probably", "possibly": "possibly"}.get(best.band, "taken")
                 evidence.extend(best.reasons)
                 if p is not None and p.hidden:
                     evidence.append(p.note or "Details hidden by the platform")
@@ -385,6 +387,7 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
                          reason=PLAIN.get((status, confidence), main.get("reason", "")),
                          detail=main.get("reason", ""), big=main.get("big", False), profile=None))
 
+    _flag_impersonators(rows, now)
     phones = [phone.facts(n) for n in website.phones[:5]]
     findings = consistency(website, rows, ours, now, mail=mail, phones=phones, breaches=breaches,
                            domain=domain)
@@ -393,10 +396,30 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
     return dict(
         brand=dict(name=brand_name, website=website.url, domain=website.domain, handles=handles),
         website=website.to_dict(), rows=rows, findings=findings, posting=posting.to_dict(),
+        checked={"missing": [account_key(r["site"], r["username"]) for r in results if r["status"] == "not_found"],
+                 "unknown": [account_key(r["site"], r["username"]) for r in results
+                             if r["status"] not in ("found", "not_found")]},
         same_as=same_as, jsonld=jsonld(brand_name, website.url, same_as),
         counts={s: sum(1 for r in rows if r["status"] == s) for s in ROW_WORDS},
         mail=mail, phones=phones, breaches=breaches, domain=domain or {},
     )
+
+
+def _flag_impersonators(rows: list[dict], now: datetime) -> None:
+    """A weeks-old account with the brand's handle and no tie to it, when the
+    brand's own have been around for years."""
+    def age(row: dict) -> Optional[int]:
+        return _days_since((row.get("profile") or {}).get("created_at"), now)
+
+    ages = [a for r in rows if r["status"] == "confirmed" and (a := age(r)) is not None]
+    if not ages or sum(ages) / len(ages) <= ESTABLISHED_DAYS:
+        return
+    for r in rows:
+        days = age(r)
+        if r["status"] in ("taken", "possibly") and days is not None and days < match.NEW_ACCOUNT.days:
+            r["impersonator_risk"] = "high"
+            r["evidence"].append(f"Possible impersonator: made {days} days ago, while your confirmed accounts are "
+                                 f"{sum(ages) / len(ages) / 365:.0f} years old on average")
 
 
 def consistency(website: Website, rows: list[dict], ours: list[Profile], now: datetime, *,
@@ -471,7 +494,7 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
         groups: list[list[Profile]] = []
         for p in with_photo:
             for g in groups:
-                if match.distance(g[0].photo_hash, p.photo_hash) <= match.PHOTO_MATCH_BITS:
+                if match.same_photo(g[0], p):
                     g.append(p)
                     break
             else:
@@ -514,6 +537,10 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
         if r["status"] == "dead_link":
             add("warn", f"Your website links to a {r['name']} profile that doesn't exist",
                 r["url"] + _last_copy(r.get("archive")))
+    risky = [f"{r['name']} (@{r['username']})" for r in rows if r.get("impersonator_risk")]
+    if risky:
+        add("warn", "A new account may be impersonating you", ", ".join(risky) + ": made in the last three months, "
+            "with your handle and no link to you. Look at it, and report it to the platform if it's a fake.")
     taken = [f"{r['name']} (@{r['username']})" for r in rows if r["status"] == "taken" and r["big"]]
     if taken:
         add("warn", "Your handle is taken by accounts with no link to you",
@@ -551,7 +578,8 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
     as each registry answers (``part`` says which); then ``report`` (saved, with
     its ``id``); always ``done`` last. The certificate log can be very slow, so the
     report doesn't wait for it: its ``domain`` event may come after, and the saved
-    report is then updated.
+    report is then updated. For a brand on the Watchlist, ``changes`` comes just
+    before ``done``: only then is everything in.
     """
     handles = [h.strip().lstrip("@") for h in handles if h.strip().lstrip("@")]
     website = await read_website(website_url, sites, client)
@@ -672,6 +700,7 @@ async def _report(brand_name: str, handles: list[str], website: Website, sites: 
     report["id"] = new_id()
     report["created_at"] = store.now_iso()
     report["scope"] = "big" if big_only else "all"
+    report["tracked"] = bool(conn is not None and store.watched(conn, website.domain))
     if conn is not None:
         store.save_report(conn, report["id"], report)
     yield "report", report
@@ -683,4 +712,8 @@ async def _report(brand_name: str, handles: list[str], website: Website, sites: 
         report["domain"] = dict(domain)
         if conn is not None:
             store.save_report(conn, report["id"], report)
+    if conn is not None and (changes := watchlist.after_report(conn, report)):
+        report["changes"] = changes  # in the saved report too, so a download has them
+        store.save_report(conn, report["id"], report)
+        yield "changes", changes
     yield "done", {}
