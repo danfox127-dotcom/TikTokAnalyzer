@@ -293,9 +293,10 @@ class TestRun:
             events = [e async for e in brand.run("Harbor Coffee", ["@harborcoffee"], "harbor.coffee",
                                                  sites, client)]
         kinds = [k for k, _ in events]
-        assert kinds[:3] == ["website", "mail", "breaches"] and kinds[-1] == "report"
+        assert kinds[0] == "website" and kinds[-1] == "done"
+        assert [k for k in kinds if k in ("mail", "breaches", "report")] == ["mail", "breaches", "report"]
         assert "result" in kinds and "details" in kinds
-        report = events[-1][1]
+        report = dict(events)["report"]
         assert report["id"]
         assert report["mail"]["verdict"] == "protected"
         assert report["breaches"]["checked"] and report["breaches"]["breaches"] == []
@@ -315,6 +316,6 @@ class TestRun:
         async with httpx.AsyncClient() as client:
             events = [e async for e in brand.run("Harbor", [], "harbor.coffee",
                                                  {"linkedin.com": SITES["linkedin.com"]}, client)]
-        row, = events[-1][1]["rows"]
+        row, = dict(events)["report"]["rows"]
         assert (row["status"], row["username"]) == ("confirmed", "company/harbor")
         assert not person.called

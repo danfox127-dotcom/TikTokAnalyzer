@@ -16,15 +16,20 @@ that picture from the outside:
 4. **Consistency** across the brand's own profiles: names, photos, links back,
    locations, handles, dormant accounts, and the gaps between what the website
    lists and what exists.
-5. **A ready-to-paste JSON-LD block** with the ``sameAs`` list.
+5. **The domain's public records** (:mod:`footprint.domain_intel`): its age and
+   expiry, the services and Bluesky account it vouches for, its subdomains, and
+   a saved copy of profiles the website links to that are gone.
+6. **A ready-to-paste JSON-LD block** with the ``sameAs`` list.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import secrets
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -34,11 +39,13 @@ from urllib.parse import unquote, urljoin, urlparse
 import httpx
 
 from . import breaches as breach_check
-from . import check, mailcheck, match, phone, store, tiers
+from . import check, domain_intel, mailcheck, match, phone, store, techstack, tiers
 from .manifest import PLACEHOLDER, USER_AGENT, Site, site_key
 from .profile import Profile
 from .profile import fetch as fetch_profile
 from .timezone import hint as time_hint
+
+logger = logging.getLogger(__name__)
 
 DORMANT_AFTER = timedelta(days=180)
 
@@ -178,9 +185,13 @@ class Website:
     profiles: list[dict] = field(default_factory=list)   # {site, username, url, how}
     phones: list[str] = field(default_factory=list)     # numbers in tel: links, as written
     error: Optional[str] = None
+    # The home page as it arrived, for working out what it's built with.
+    page: str = field(default="", repr=False)
+    headers: dict[str, str] = field(default_factory=dict, repr=False)
+    cookies: list[str] = field(default_factory=list, repr=False)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {k: v for k, v in asdict(self).items() if k not in ("page", "headers", "cookies")}
 
     def links_to(self, site: str, username: str) -> Optional[dict]:
         for p in self.profiles:
@@ -231,7 +242,10 @@ async def read_website(url: str, sites: dict[str, Site], client: httpx.AsyncClie
                                 headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"})
         if resp.status_code >= 400:
             return Website(url=url, domain=domain_of(url), error=f"The website answered {resp.status_code}")
-        return parse_website(resp.text, str(resp.url), sites)
+        site = parse_website(resp.text, str(resp.url), sites)
+        site.page, site.headers = resp.text, dict(resp.headers)
+        site.cookies = [c.name for c in resp.cookies.jar]
+        return site
     except httpx.HTTPError as exc:
         return Website(url=url, domain=domain_of(url), error=f"Couldn't open the website ({type(exc).__name__})")
 
@@ -239,7 +253,8 @@ async def read_website(url: str, sites: dict[str, Site], client: httpx.AsyncClie
 # ------------------------------------------------------------------- report --
 
 HOW_WORDS = {"sameAs": "Listed in your website's sameAs", "rel=me": "Linked from your website (rel=me)",
-             "link": "Linked from your website"}
+             "link": "Linked from your website",
+             "dns": "Your domain's own DNS record names this account"}
 
 # What a row says when there is no account to show, in plain words. The exact
 # evidence stays alongside as ``detail``.
@@ -282,11 +297,14 @@ def _days_since(iso_time: Optional[str], now: datetime) -> Optional[int]:
 
 def build(brand_name: str, handles: list[str], website: Website, results: list[dict],
           profiles: dict[tuple[str, str], Profile], *, now: Optional[datetime] = None,
-          mail: Optional[dict] = None, breaches: Optional[dict] = None) -> dict:
+          mail: Optional[dict] = None, breaches: Optional[dict] = None,
+          domain: Optional[dict] = None, archives: Optional[dict[str, dict]] = None) -> dict:
     """Assemble the report from what the search found. Pure: no network.
 
     ``mail`` is :func:`footprint.mailcheck.check` for the website's domain;
-    ``breaches`` is :func:`footprint.breaches.for_domain` for it.
+    ``breaches`` is :func:`footprint.breaches.for_domain` for it; ``domain`` is
+    what each registry in :mod:`footprint.domain_intel` said; ``archives`` is
+    :func:`footprint.domain_intel.archived` for dead links, by address.
     """
     now = now or datetime.now(timezone.utc)
     primary = handles[0] if handles else ""
@@ -355,7 +373,8 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
             rows.append(dict(site=site, name=r["name"], username=r["username"], url=w["url"],
                              status=status, label=ROW_WORDS[status], confidence=r.get("confidence", ""),
                              evidence=evidence, reason=r.get("reason", ""), big=r.get("big", False),
-                             profile=None))
+                             profile=None,
+                             archive=(archives or {}).get(w["url"]) if status == "dead_link" else None))
         if found or listed:
             continue
         main = next((r for r in site_results if r["username"] == primary), site_results[0])
@@ -367,7 +386,8 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
                          detail=main.get("reason", ""), big=main.get("big", False), profile=None))
 
     phones = [phone.facts(n) for n in website.phones[:5]]
-    findings = consistency(website, rows, ours, now, mail=mail, phones=phones, breaches=breaches)
+    findings = consistency(website, rows, ours, now, mail=mail, phones=phones, breaches=breaches,
+                           domain=domain)
     posting = time_hint([t for p in ours for t in p.post_times], [p.name for p in ours if p.post_times])
     same_as = [r["url"] for r in rows if r["status"] in ("confirmed", "probably")]
     return dict(
@@ -375,13 +395,13 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
         website=website.to_dict(), rows=rows, findings=findings, posting=posting.to_dict(),
         same_as=same_as, jsonld=jsonld(brand_name, website.url, same_as),
         counts={s: sum(1 for r in rows if r["status"] == s) for s in ROW_WORDS},
-        mail=mail, phones=phones, breaches=breaches,
+        mail=mail, phones=phones, breaches=breaches, domain=domain or {},
     )
 
 
 def consistency(website: Website, rows: list[dict], ours: list[Profile], now: datetime, *,
                 mail: Optional[dict] = None, phones: Optional[list[dict]] = None,
-                breaches: Optional[dict] = None) -> list[dict]:
+                breaches: Optional[dict] = None, domain: Optional[dict] = None) -> list[dict]:
     """What a reader should fix, in plain words. Each finding: level, title, detail."""
     out: list[dict] = []
 
@@ -390,10 +410,16 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
 
     if website.error:
         add("warn", "Couldn't read the website", website.error)
-    elif not website.profiles:
+    elif all(p["how"] == "dns" for p in website.profiles):
         add("warn", f"{website.domain} doesn't link to any social profiles",
             "Search engines and AI assistants use those links (and the sameAs list) to tie "
             "your accounts to you. The JSON-LD block below is a starting point.")
+
+    for w in domain_intel.warnings(domain or {}, now):
+        add("warn", w["title"], w["detail"])
+    sky = ((domain or {}).get("dns") or {}).get("bluesky")
+    if sky and sky["proven"]:
+        add("good", f"Your domain proves your Bluesky account, @{sky['handle']}", sky["source"])
 
     # A forged "From" line impersonates a brand without any account at all.
     verdict = (mail or {}).get("verdict")
@@ -486,7 +512,8 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
             f"Link these from {website.domain} and add them to sameAs: {', '.join(missing)}")
     for r in rows:
         if r["status"] == "dead_link":
-            add("warn", f"Your website links to a {r['name']} profile that doesn't exist", r["url"])
+            add("warn", f"Your website links to a {r['name']} profile that doesn't exist",
+                r["url"] + _last_copy(r.get("archive")))
     taken = [f"{r['name']} (@{r['username']})" for r in rows if r["status"] == "taken" and r["big"]]
     if taken:
         add("warn", "Your handle is taken by accounts with no link to you",
@@ -495,6 +522,12 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
     if free:
         add("info", "Free to claim", ", ".join(free))
     return out
+
+
+def _last_copy(archive: Optional[dict]) -> str:
+    if not archive or not archive.get("archive_url"):
+        return ""
+    return f". The Wayback Machine last saved it on {archive['last_seen']}: {archive['archive_url']}"
 
 
 def jsonld(name: str, url: str, same_as: list[str]) -> str:
@@ -514,12 +547,49 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
               client: httpx.AsyncClient, conn=None, *, big_only: bool = True) -> AsyncIterator[tuple[str, dict]]:
     """The whole report, as a stream of ``(event, data)`` for the page to show live.
 
-    Events: ``website``, ``mail``, ``breaches``, ``result``, ``details``, then ``report``
-    (saved, with its ``id``).
+    Events: ``website``, ``mail``, ``breaches``, ``result``, ``details``, and ``domain``
+    as each registry answers (``part`` says which); then ``report`` (saved, with
+    its ``id``); always ``done`` last. The certificate log can be very slow, so the
+    report doesn't wait for it: its ``domain`` event may come after, and the saved
+    report is then updated.
     """
     handles = [h.strip().lstrip("@") for h in handles if h.strip().lstrip("@")]
     website = await read_website(website_url, sites, client)
     yield "website", website.to_dict()
+
+    queue: asyncio.Queue = asyncio.Queue()
+    domain: dict[str, dict] = {}
+
+    async def tell(part: str, facts: dict) -> None:
+        domain[part] = facts
+        await queue.put(("domain", {"part": part} | facts))
+
+    async def built_with() -> None:
+        try:
+            facts = await techstack.check(website, client)
+        except Exception as exc:  # a bonus: never the report's problem
+            logger.debug("tech stack failed: %s", exc)
+            facts = {"checked": False, "technologies": [], "error": "Couldn't work out what the site is built with."}
+        await tell("technology", facts)
+
+    registries = domain_intel.start(website.domain, client, tell, conn=conn)
+    registries["technology"] = asyncio.create_task(built_with())
+    background = list(registries.values())
+    try:
+        async for event in _report(brand_name, handles, website, sites, client, conn, big_only,
+                                   queue, domain, registries, background):
+            yield event
+    finally:
+        for task in background:
+            task.cancel()
+
+
+async def _report(brand_name: str, handles: list[str], website: Website, sites: dict[str, Site],
+                  client: httpx.AsyncClient, conn, big_only: bool, queue: asyncio.Queue, domain: dict[str, dict],
+                  registries: dict[str, asyncio.Task], background: list[asyncio.Task]
+                  ) -> AsyncIterator[tuple[str, dict]]:
+    """The rest of :func:`run`, once the registries have been asked. Tasks started
+    here join ``background``, which the caller cancels at the end."""
     mail = (await mailcheck.check(website.domain, client)).to_dict()
     yield "mail", mail
     known_breaches = await breach_check.for_domain(website.domain, client)
@@ -528,7 +598,10 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
     results: list[dict] = []
     profiles: dict[tuple[str, str], Profile] = {}
     pending: list[asyncio.Task] = []
-    queue: asyncio.Queue = asyncio.Queue()
+    archives: dict[str, dict] = {}
+
+    async def saved_copy(url: str) -> None:
+        archives[url] = await domain_intel.archived(url, client)
 
     async def details(r: dict) -> None:
         p = await fetch_profile(r["site"], r["name"], r["username"], r["url"], client)
@@ -540,14 +613,31 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
         r = result.to_dict() | {"username": username}
         results.append(r)
         if r["status"] == "found":
-            pending.append(asyncio.create_task(details(r)))
+            later(details(r))
+        elif r["status"] == "not_found" and (gone := website.links_to(r["site"], username)):
+            if gone["url"] not in archives and len(archives) < domain_intel.MAX_RECOVERED:
+                archives[gone["url"]] = {}
+                later(saved_copy(gone["url"]))
         return r
+
+    def later(work) -> None:
+        pending.append(asyncio.create_task(work))
+        background.append(pending[-1])
 
     for handle in handles:
         async for result in check.search(handle, sites, client, conn=conn, big_only=big_only):
             yield "result", take(result, handle)
             while not queue.empty():
                 yield queue.get_nowait()
+
+    # The Bluesky account the domain's own DNS names counts like one the site links to.
+    if "dns" in registries:
+        await asyncio.wait([registries["dns"]])
+    sky = (domain.get("dns") or {}).get("bluesky") or {}
+    if sky.get("handle"):
+        account = sky["handle"].removesuffix(".bsky.social")
+        if not website.links_to("bsky.app", account):
+            website.profiles.append(dict(site="bsky.app", username=account, url=sky["url"], how="dns"))
 
     # Profiles the website links to under another handle, or on smaller sites.
     asked = {(r["site"], r["username"].casefold()) for r in results}
@@ -568,18 +658,29 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
         result = await check.check_one(site, probe, linked["username"], client)
         yield "result", take(result, linked["username"])
 
-    if pending:
-        _, late = await asyncio.wait(pending, timeout=30)
-        for task in late:
-            task.cancel()
-    while not queue.empty():
-        yield queue.get_nowait()
+    waiting = set(pending) | {task for part, task in registries.items() if part != "subdomains"}
+    deadline = time.monotonic() + 30
+    while waiting and (left := deadline - time.monotonic()) > 0:
+        _, waiting = await asyncio.wait(waiting, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+        while not queue.empty():
+            yield queue.get_nowait()
+    for task in waiting:
+        task.cancel()
 
     report = build(brand_name, handles, website, results, profiles, mail=mail,
-                   breaches=known_breaches)
+                   breaches=known_breaches, domain=dict(domain), archives=archives)
     report["id"] = new_id()
     report["created_at"] = store.now_iso()
     report["scope"] = "big" if big_only else "all"
     if conn is not None:
         store.save_report(conn, report["id"], report)
     yield "report", report
+
+    if "subdomains" in registries and "subdomains" not in report["domain"]:
+        await asyncio.wait([registries["subdomains"]])
+        while not queue.empty():
+            yield queue.get_nowait()
+        report["domain"] = dict(domain)
+        if conn is not None:
+            store.save_report(conn, report["id"], report)
+    yield "done", {}

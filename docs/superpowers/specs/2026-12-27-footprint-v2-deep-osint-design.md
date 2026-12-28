@@ -225,3 +225,14 @@ These win where they differ from the sections above.
 - **`_atproto`** edges come with Phase 3 and `contradiction` with Phase 4.
 - **Personal pages** are read with the report's own link reader, which already covers JSON-LD `sameAs`, rather than `extruct`.
 - **Blog dates** at exactly midnight are left out of the time-zone guess: the blog published a day, not an hour.
+
+### Found while building Phase 3
+
+- **crt.sh** gets 25 seconds and a second try, and the report doesn't wait for it. It answered live in about 16 seconds for one brand and not at all for another, so 6 seconds would mostly have shown nothing. A brand's list is kept and reused for a day. Look-ups of a person's address keep nothing.
+- **Certificates can name people** (email certificates carry addresses). Those entries are dropped.
+- **Shared hosts** (`brand.myshopify.com`) aren't asked about registration or certificates: the answers would be the host's.
+- **A subdomain** has no registration of its own, so its parent is asked, and the report says which one answered.
+- **Wayback** counts months with a copy, not copies. The limit is 1,000 months rather than 100, which would have cut off the latest years of an old page. X profiles are also looked for under twitter.com.
+- **`techstack.py` runs in its own process**, not the shared worker: thousands of outside patterns against an outside page can hang, and only a separate process can be stopped. Signs that need a running browser (`js`, `dom`) are skipped, so some tools go unseen. Brand report only: Look up never opens the domain's home page.
+- **Bluesky** counts as proven when the domain names the account *and* the account uses the domain as its name.
+- **`done`** is now the brand report's last event, after `report`.

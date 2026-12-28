@@ -163,8 +163,8 @@ class TestBrand:
         url = "/brand/stream?name=Harbor%20Coffee&site=harbor.coffee&handles=@harborcoffee&scope=all"
         with client.stream("GET", url) as r:
             events = _events(r)
-        assert events[0][0] == "website" and events[-1][0] == "report"
-        return events[-1][1]
+        assert events[0][0] == "website" and events[-1][0] == "done"
+        return dict(events)["report"]
 
     def test_report_streams_and_saves(self, client):
         report = self._report(client)
