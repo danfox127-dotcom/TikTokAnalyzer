@@ -5,7 +5,8 @@ Everything works with no file at all. Two things can be switched on:
 ``GITHUB_TOKEN``
     A free GitHub token. GitHub then allows 5,000 requests an hour, not 60.
 ``FOOTPRINT_OLLAMA_URL`` (and ``FOOTPRINT_OLLAMA_MODEL``)
-    A model running on this computer, for comparing bios by meaning.
+    A model running on this computer, for comparing bios by meaning. Any other
+    address is refused (:mod:`footprint.semantic`).
 
 A real environment variable wins over the file. Values are never logged.
 """

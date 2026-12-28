@@ -87,3 +87,9 @@ class TestRealAccounts:
         got = real.pairs(data, real.held_out("f"))
         assert sorted(same for same, _, _ in got) == [False, False, True]
         assert real.pairs(data, not real.held_out("f")) == []
+
+    def test_an_account_two_websites_list_is_not_two_organisations(self):
+        shared, own = ({"site": s, "name": s, "username": "rust", "url": f"https://{s}/rust", "bio": "hello", "key": f"{s}/rust",
+                        "photo_hash": None, "links": []} for s in ("github.com", "x.com"))
+        data = {"organisations": [{"family": "f", "accounts": [shared, own]}, {"family": "f", "accounts": [shared]}]}
+        assert [same for same, _, _ in real.pairs(data, real.held_out("f"))] == [True]

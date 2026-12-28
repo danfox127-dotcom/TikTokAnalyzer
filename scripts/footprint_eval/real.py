@@ -96,7 +96,10 @@ def pairs(data: dict, final: bool) -> list[tuple[bool, profile.Profile, profile.
         for accounts in orgs:
             out += [(True, a, b) for a, b in itertools.combinations(accounts, 2)]
         for one, two in itertools.combinations(orgs, 2):
-            out += [(False, a, b) for a in one for b in two]
+            # Both websites may list one account (a project and its foundation): then
+            # nothing says it belongs to different organisations.
+            both = {a.key for a in one} & {b.key for b in two}
+            out += [(False, a, b) for a in one for b in two if a.key not in both and b.key not in both]
     return out
 
 
