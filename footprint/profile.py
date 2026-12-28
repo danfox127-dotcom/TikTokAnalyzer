@@ -92,6 +92,9 @@ class Profile:
     sources: dict[str, str] = field(default_factory=dict)
     hidden: bool = False
     note: Optional[str] = None
+    # The page a "found" pointed to turned out not to be a profile:
+    # and this is why.
+    doubt: Optional[str] = None
     external_ids: dict[str, str] = field(default_factory=dict)  # {"tiktok_id": "123"}
     verified_proofs: list[dict] = field(default_factory=list)   # {type, target, url, source}
     topics: list[str] = field(default_factory=list)             # languages, subreddits, video words
@@ -501,17 +504,51 @@ EXTRACTORS: dict[str, Callable[[Profile, httpx.AsyncClient], Awaitable[None]]] =
 
 # ------------------------------------------------------------ the page --
 
+#: Titles of pages that stand where a profile should be.
+WALL_TITLE = re.compile(
+    r"^\W*(?:just a moment|security (?:verification|check)|verifying (?:your browser|you are human)|"
+    r"verify you are human|attention required|access denied|checking your browser|are you a (?:robot|human)|"
+    r"robot check|captcha|human verification|one moment, please|ddos-guard)\b", re.I)
+GONE_TITLE = re.compile(
+    r"^\W*(?:error|oops|404|not found)\b|(?:::|[|\u2013\u2014-])\s*(?:error|404|not found)\W*$|"
+    r"\b(?:page|user|profile|account|member|channel) (?:was |is |could )?not (?:be )?found\b|"
+    r"\b(?:page|user|profile|account) (?:does not|doesn['\u2019]t) exist\b|\b404 (?:error|not found)\b|\berror 404\b", re.I)
+
+
+def not_a_profile(p: Profile, status: int, final: str, title: str) -> Optional[str]:
+    """Why the page at a profile's address isn't one, or None. A 404 alone doesn't
+    settle it: some sites send one with every page and draw the profile afterwards."""
+    title = html_lib.unescape(title or "").strip()
+    name = p.username.casefold()
+    if status == 410:
+        return "The profile address says the page is gone (410)"
+    if GONE_TITLE.search(title) and name not in title.casefold():
+        return f"The profile address shows an error page (“{title[:60]}”)"
+    asked, got = urlparse(p.url), urlparse(final)
+    if asked.path.strip("/") and not got.path.strip("/") and name not in final.casefold():
+        return "The profile address leads to the site's front page"
+    return None
+
 async def _page(p: Profile, client: httpx.AsyncClient) -> None:
     """OpenGraph tags from the profile page itself (and TikTok's embedded data)."""
     resp = await client.get(p.url, timeout=TIMEOUT, follow_redirects=True,
                             headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"})
     final = str(resp.url)
+    html = "html" in resp.headers.get("content-type", "html")
+    meta, title = parse_meta(resp.text) if html else ({}, None)
+    if WALL_TITLE.search(title or ""):  # says nothing about the account, for or against
+        return
+    doubt = not_a_profile(p, resp.status_code, final, title or meta.get("og:title") or "")
+    if doubt:  # nothing on such a page is about them
+        if not (p.display_name or p.bio or p.avatar_url or p.created_at):
+            p.doubt = doubt
+        return
     if resp.status_code in (401, 403) or LOGIN_WALL.search(urlparse(final).path):
         if not (p.display_name or p.bio or p.avatar_url):
             p.hidden = True
             p.note = "The platform only shows this profile to signed-in visitors"
         return
-    if resp.status_code >= 400 or "html" not in resp.headers.get("content-type", "html"):
+    if resp.status_code >= 400 or not html:
         return
     page = resp.text
     if p.site == "tiktok.com":
@@ -531,7 +568,6 @@ async def _page(p: Profile, client: httpx.AsyncClient) -> None:
         # Any Mastodon-style server, asked at the address that served the page.
         await _mastodon(p, client, urlparse(final).hostname)
     await _markup(p, page, final)
-    meta, title = parse_meta(page)
     src = "the profile page's preview tags"
     p.set("display_name", clean_title(meta.get("og:title") or meta.get("twitter:title") or title,
                                       p.name, p.username), src)

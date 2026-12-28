@@ -415,7 +415,7 @@ class Pivot:
         if probe is None or not probe.accepts(lead.username):
             return check.Result(**blank, reason=why or "This site doesn't allow names like this one")
         limit = min(CHECK_TIMEOUT, speeds.get(site.key, store.Speed()).timeout)
-        return await check.check_one(site, probe, lead.username, self.client, limit)
+        return await check.check_twice(site, probe, lead.username, self.client, limit)
 
     async def run(self) -> AsyncIterator[tuple[str, dict]]:
         """Events: ``pivot_start``, then ``pivot_result`` and ``pivot_details`` per
@@ -465,8 +465,11 @@ class Pivot:
             if r.status != "found":
                 return
             p = await fetch_profile(r.site, r.name, lead.username, r.url, self.client)
-            await match.fingerprint(p, self.client)
-            self.profiles.append(p)
+            if p.doubt:  # shown with the reason, but never compared or counted
+                p.hidden, p.note = True, p.doubt
+            else:
+                await match.fingerprint(p, self.client)
+                self.profiles.append(p)
             await queue.put(("pivot_details", p.to_dict() | extra))
 
         async def all_of_them() -> None:
