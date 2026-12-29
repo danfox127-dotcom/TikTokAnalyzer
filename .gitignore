@@ -83,3 +83,7 @@ favorites/*.db.part
 
 # Advisory-council working files: drafts about private data.
 council/
+
+# Shared Claude Code settings: turns on the private data guard. Personal ones stay out.
+!.claude/settings.json
+.claude/settings.local.json
