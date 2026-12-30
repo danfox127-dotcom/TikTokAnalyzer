@@ -63,13 +63,38 @@ class NoSearchesInTheLog(logging.Filter):
         return True
 
 
+class NoMessagesInCrashes(logging.Filter):
+    """The server's own crash report, cut down the way :func:`_log_crash` does."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.exc_info, tuple) and record.exc_info[1] is not None:
+            record.msg, record.args = _crash(record.getMessage().strip(), record.exc_info[1]), ()
+            record.exc_info = record.exc_text = None
+        return True
+
+
 QUIET_LOG = NoSearchesInTheLog()
+QUIET_CRASHES = NoMessagesInCrashes()
+
+
+def _crash(what: str, exc: BaseException) -> str:
+    """Where it broke and the kind of error, not its message: that can quote the name
+    or email being looked up. The page still shows the message."""
+    return f"{what}: {type(exc).__name__}\n" + "".join(traceback.format_tb(exc.__traceback__))
 
 
 def _log_crash(what: str, exc: BaseException) -> None:
-    """Where it broke and the kind of error, not its message: that can quote the name
-    or email being looked up. The page still shows the message."""
-    logger.error("%s: %s\n%s", what, type(exc).__name__, "".join(traceback.format_tb(exc.__traceback__)))
+    logger.error("%s", _crash(what, exc))
+
+
+def _background_crash(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+    """A background step that failed with nobody waiting for it. Python would print
+    the whole error, message included."""
+    exc = context.get("exception")
+    if exc is not None:
+        _log_crash("background step failed", exc)
+    else:
+        logger.error("background step: %s", context.get("message"))
 
 
 def _sse(event: str, data) -> str:
@@ -84,6 +109,8 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
     async def lifespan(app: FastAPI):
         # Here, not in start.command, so it holds however Footprint is started.
         logging.getLogger("uvicorn.access").addFilter(QUIET_LOG)
+        logging.getLogger("uvicorn.error").addFilter(QUIET_CRASHES)
+        asyncio.get_running_loop().set_exception_handler(_background_crash)
         own_client = client is None
         st = app.state
         st.client = client or httpx.AsyncClient(

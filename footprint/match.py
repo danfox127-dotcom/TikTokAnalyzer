@@ -597,8 +597,7 @@ def score(a: Profile, b: Profile, context: Optional[Context] = None) -> Pair:
     la, lb = fold(a.location), fold(b.location)
     ha, hb = _hint(tuple(a.post_times)), _hint(tuple(b.post_times))
     hours_known = ha.strength == hb.strength == "clear"
-    if hours_known and rhythm.apart(ha, hb) <= 1 and not (la and lb):
-        pair.add(5, "Awake at the same hours, going by when they post")
+    pattern = 5 if hours_known and rhythm.apart(ha, hb) <= 1 and not (la and lb) else 0
     if la and lb:
         if la == lb or la in lb or lb in la:
             pair.add(5, f"Both say they're in {a.location}")
@@ -607,14 +606,16 @@ def score(a: Profile, b: Profile, context: Optional[Context] = None) -> Pair:
 
     if min(len(a.post_times), len(b.post_times)) >= rhythm.MIN_POSTS:
         if _silences(tuple(a.post_times), tuple(b.post_times)):
-            pair.add(10, "Both go quiet for the same days, more often than chance")
+            pattern += 10
+    if pattern:  # said in general terms: a person's hours and quiet days aren't shown
+        pair.add(pattern, "Similar posting pattern, going by their public posts")
 
     # -- against
     if names == "clash":
         pair.add(-30, f"Different names: “{na}” and “{nb}”")
     if not linked and not proof:
         if hours_known and rhythm.apart(ha, hb) >= HOURS_APART:
-            pair.add(-20, f"Awake at different times: posting suggests {rhythm._offset_label(ha.offset)} for "
+            pair.add(-20, f"Different time zones, a guess from when they post: {rhythm._offset_label(ha.offset)} for "
                           f"{a.name} and {rhythm._offset_label(hb.offset)} for {b.name}")
         sa, sb = (script(f"{p.display_name or ''} {p.bio or ''}") for p in (a, b))
         if sa and sb and sa != sb:

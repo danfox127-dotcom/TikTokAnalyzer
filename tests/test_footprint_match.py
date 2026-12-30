@@ -101,9 +101,17 @@ class TestAgainst:
     def test_awake_on_opposite_sides_of_the_world(self):
         a, b = _p(name="Sam Lee", post_times=_posts(13)), _p("x.com", name="Sam Lee", post_times=_posts(1))
         pair = score(a, b)
-        assert pair.score == 0 and "Awake at different times" in pair.conflicts[0]
+        assert pair.score == 0 and "Different time zones" in pair.conflicts[0]
         a.links = [b.url]  # a link explains it: a move, or a team
         assert score(a, b).conflicts == []
+
+    def test_a_shared_routine_is_said_in_general_terms(self):
+        quiet = [(20, 25), (48, 54)]
+        a = _p(name="Sam Lee", post_times=_posts(6, n=120, seed=13, quiet=quiet))
+        b = _p("x.com", name="Sam Lee", post_times=_posts(6, n=120, seed=14, quiet=quiet))
+        reasons = score(a, b).reasons
+        assert "Similar posting pattern, going by their public posts (+15)" in reasons
+        assert not any(word in " ".join(reasons).lower() for word in ("awake", "quiet", "hours", "days"))
 
     def test_different_alphabets(self):
         a, b = _p(name="Nika", bio="Milan design student"), _p("x.com", "nika", bio="Учитель химии, Казань")

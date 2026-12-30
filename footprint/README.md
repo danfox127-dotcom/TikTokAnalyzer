@@ -139,6 +139,9 @@ person or brand. Every point comes with its reason:
 | Quiet for the same days, more often than chance | 10 |
 | Same self-reported location, or awake at the same hours | 5 |
 
+Going quiet on the same days and being awake at the same hours are shown together
+as "Similar posting pattern", without saying more about anyone's day.
+
 | Evidence against | Points |
 |---|---|
 | Two different full names | −30 |
