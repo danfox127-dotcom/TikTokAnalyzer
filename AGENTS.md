@@ -63,5 +63,7 @@ Faves usually runs on port 8000 and Footprint on 8010. Those are the owner's own
 ## Changes
 
 - Work on a branch and open one pull request per piece of work. Merge only when the owner says so.
+- In Claude Code, `/ship-check` takes finished work through the tests, a privacy review and a browser check to a pull
+  request, then stops for the owner's yes.
 - Report results as they are, including what failed, what wasn't tested, and what a test can't show.
 - Write to the owner, and in the apps, in plain words. Explain any technical term you can't avoid.
