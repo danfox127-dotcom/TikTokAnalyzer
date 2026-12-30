@@ -113,6 +113,13 @@ class Profile:
     def to_dict(self) -> dict:
         return asdict(self) | {"key": self.key}
 
+    def for_a_person(self) -> dict:
+        """What a search for a person sends to the page, and so to its downloads:
+        everything but the times of their posts, which add up to their daily hours."""
+        out = self.to_dict()
+        del out["post_times"]
+        return out
+
     def set(self, key: str, value, source: str) -> None:
         """Fill a field if it is still empty, remembering where the value came from."""
         if value in (None, "", []) or getattr(self, key) not in (None, "", []):

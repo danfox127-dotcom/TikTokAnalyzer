@@ -396,7 +396,7 @@ async def _accounts(query: str, sites: dict[str, Site], client: httpx.AsyncClien
         while not queue.empty():
             p = queue.get_nowait()
             profiles.append(p)
-            yield "details", p.to_dict()
+            yield "details", p.for_a_person()
     finally:
         for t in tasks:
             t.cancel()

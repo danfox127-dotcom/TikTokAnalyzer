@@ -195,9 +195,11 @@ can't reach into your own computer or network. Pages that refuse are left alone.
   place. An account that posts around the clock (a scheduler or a team) has
   no clear rhythm, and the hint says so.
 - **Signs of a scheduler** are pointed out: people rarely post on the quarter hour.
-- For a brand, the same chart answers a more useful question: when do our
-  accounts actually post? It also says whether that is mostly in working hours or
-  in people's free time. A search for a person never shows that.
+- **A search for a person shows only the guess.** Not the hours they post, when
+  they're quiet or whether they post at work, on the page or in its downloads.
+- **A brand report shows the whole chart**, because there it answers a useful
+  question: when do our accounts actually post, in working hours or in people's
+  free time?
 
 ## The brand consistency report
 
