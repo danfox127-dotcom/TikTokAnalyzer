@@ -470,7 +470,7 @@ class Pivot:
             else:
                 await match.fingerprint(p, self.client)
                 self.profiles.append(p)
-            await queue.put(("pivot_details", p.to_dict() | extra))
+            await queue.put(("pivot_details", p.for_a_person() | extra))
 
         async def all_of_them() -> None:
             try:

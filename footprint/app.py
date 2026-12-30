@@ -24,6 +24,7 @@ import logging
 import re
 import sqlite3
 import time
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Optional
@@ -51,6 +52,26 @@ BULK_LIMIT = 25      # usernames in one bulk search
 BULK_AT_ONCE = 3
 
 
+class NoSearchesInTheLog(logging.Filter):
+    """The server prints each address it is asked for. After the ``?`` come the names,
+    emails and phone numbers being looked up, so that part is left out."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(a.split("?", 1)[0] + "?…" if isinstance(a, str) and a.startswith("/") and "?" in a
+                                else a for a in record.args)
+        return True
+
+
+QUIET_LOG = NoSearchesInTheLog()
+
+
+def _log_crash(what: str, exc: BaseException) -> None:
+    """Where it broke and the kind of error, not its message: that can quote the name
+    or email being looked up. The page still shows the message."""
+    logger.error("%s: %s\n%s", what, type(exc).__name__, "".join(traceback.format_tb(exc.__traceback__)))
+
+
 def _sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
@@ -61,6 +82,8 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Here, not in start.command, so it holds however Footprint is started.
+        logging.getLogger("uvicorn.access").addFilter(QUIET_LOG)
         own_client = client is None
         st = app.state
         st.client = client or httpx.AsyncClient(
@@ -244,7 +267,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                     return
                 await match.fingerprint(p, st.client)
                 profiles[p.key] = p
-                await queue.put(("details", p.to_dict()))
+                await queue.put(("details", p.for_a_person()))
 
             async def compare(found: list[profile_mod.Profile], pivoted: Optional[pivot.Pivot] = None,
                               meaning: Optional[dict] = None) -> dict:
@@ -299,7 +322,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                     await queue.put(("done", dict(seconds=round(time.monotonic() - started, 1),
                                                   searched=searched, counts=counts)))
                 except Exception as exc:  # tell the page rather than hang it
-                    logger.exception("search failed")
+                    _log_crash("search failed", exc)
                     await queue.put(("failed", dict(message=str(exc))))
                 finally:
                     await queue.put(None)
@@ -355,7 +378,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                 results = await asyncio.gather(*(one(n) for n in names), return_exceptions=True)
                 bad = next((r for r in results if isinstance(r, Exception)), None)
                 if bad:
-                    logger.error("bulk search failed", exc_info=bad)
+                    _log_crash("bulk search failed", bad)
                     await queue.put(("failed", dict(message=str(bad))))
                 else:
                     await queue.put(("done", {}))
@@ -385,7 +408,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                 async for kind, data in lookup.run(q, st.sites, st.client, web=st.web, conn=st.conn):
                     yield _sse(kind, data)
             except Exception as exc:  # tell the page rather than hang it
-                logger.exception("lookup failed")
+                _log_crash("lookup failed", exc)
                 yield _sse("failed", dict(message=str(exc)))
 
         return StreamingResponse(events(), media_type="text/event-stream",
@@ -406,7 +429,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                                                   st.client, st.conn, big_only=scope != "all"):
                     yield _sse(kind, data)
             except Exception as exc:
-                logger.exception("brand report failed")
+                _log_crash("brand report failed", exc)
                 yield _sse("failed", dict(message=str(exc)))
 
         return StreamingResponse(events(), media_type="text/event-stream",

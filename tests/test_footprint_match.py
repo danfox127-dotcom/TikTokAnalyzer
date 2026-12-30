@@ -195,8 +195,10 @@ class TestRhythm:
         h = tz.hint(_posts(12))
         assert h.rhythm and h.rhythm_note
         shown = h.for_a_person()
-        assert not any(shown[k] for k in ("rhythm", "rhythm_note", "weekday_work_share", "evening_weekend_share"))
-        assert shown["summary"] == h.summary
+        assert set(shown) == {"posts", "platforms", "offset", "low", "high", "strength", "examples", "summary",
+                              "automation", "automation_note"}
+        assert ":00" in h.summary and ":00" not in shown["summary"]
+        assert shown["summary"].split(".")[0] == h.summary.split(".")[0]  # the same guess
 
     def test_a_scheduler_posts_on_the_dot(self):
         day = datetime(2026, 9, 7, tzinfo=timezone.utc)

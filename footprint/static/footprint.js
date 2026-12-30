@@ -396,12 +396,12 @@
       searched = u;
       pivots.reset();
       $('#hero-name').textContent = '@' + u;
-      ['#big', '#more', '#same-grid', '#tz-bars', '#tz-labels'].forEach(function (s) { $(s).textContent = ''; });
+      ['#big', '#more', '#same-grid'].forEach(function (s) { $(s).textContent = ''; });
       ['#p-summary', '#p-buckets', '#s-tiles', '#t-rows'].forEach(function (s) { $(s).textContent = ''; });
       ['#people', '#similar', '#timeline'].forEach(function (s) { $(s).hidden = true; });
       $('#live').hidden = false;
       profiles = {}; sorted = null; similar = null;
-      ['#more-wrap', '#same', '#tz', '#tz-chart'].forEach(function (s) { $(s).hidden = true; });
+      ['#more-wrap', '#same', '#tz'].forEach(function (s) { $(s).hidden = true; });
       ['unclear', 'not_found', 'cant_exist', 'skipped'].forEach(function (k) {
         var d = $('#d-' + k);
         $('.n', d).textContent = '0';
@@ -595,11 +595,7 @@
       $('#tz').hidden = false;
       $('#tz-summary').textContent = h.summary;
       $('#tz-note').textContent = h.automation === 'organic' ? '' : h.automation_note;
-      if (h.offset !== null && h.offset !== undefined) {
-        $('#tz-chart').hidden = false;
-        $('#tz-n').textContent = h.posts + ' public posts on ' + h.platforms.join(', ');
-        drawClock($('#tz-bars'), $('#tz-labels'), h);
-      }
+      $('#tz-n').textContent = 'From public posts on ' + h.platforms.join(', ') + '.';
     }
 
     function stop(phase) {

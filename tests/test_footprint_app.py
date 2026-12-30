@@ -203,3 +203,43 @@ class TestHealthRun:
         assert status["last_run"]
         page = client.get("/health?state=working").text
         assert "Instagram" in page
+
+
+class TestQuiet:
+    """What a search for a person must not leave behind or give away."""
+
+    def _logged(self, path):
+        import logging
+        return logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                                 ("127.0.0.1:5000", "GET", path, "1.1", 200), None)
+
+    def test_the_server_log_has_no_searches(self, client):
+        import logging
+        log = logging.getLogger("uvicorn.access")
+        for path in ("/?u=someone", "/lookup/stream?q=ana%40example.com", "/search/stream?u=x&name=Ana&place=Lisbon"):
+            record = self._logged(path)
+            assert log.filter(record)
+            assert record.getMessage() == f'127.0.0.1:5000 - "GET {path.split("?")[0]}?… HTTP/1.1" 200'
+        record = self._logged("/health")
+        assert log.filter(record) and '"GET /health HTTP' in record.getMessage()
+
+    def test_post_times_never_reach_the_page(self, client):
+        for url in ("/search/stream?u=harborcoffee", "/lookup/stream?q=harborcoffee@harbor.coffee"):
+            with client.stream("GET", url) as r:
+                events = _events(r)
+            shown = [d for k, d in events if k in ("details", "pivot_details")]
+            assert not any("post_times" in d for d in shown)
+            for k, d in events:
+                if k == "timezone":
+                    assert not {"histogram", "quiet_utc", "rhythm_note"} & set(d)
+        assert "tz-bars" not in client.get("/").text and "b-tz-bars" in client.get("/brand").text
+
+    def test_a_crash_doesnt_print_who_was_searched(self, client, monkeypatch, caplog):
+        async def broken(q, *a, **k):
+            raise RuntimeError(f"no answer from https://site.test/{q}")
+            yield
+        monkeypatch.setattr("footprint.app.lookup.run", broken)
+        with client.stream("GET", "/lookup/stream?q=ana@example.com") as r:
+            assert "failed" in [k for k, _ in _events(r)]
+        assert "lookup failed: RuntimeError" in caplog.text and "line " in caplog.text
+        assert "ana@example.com" not in caplog.text

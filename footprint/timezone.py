@@ -67,6 +67,7 @@ class Hint:
     high: Optional[int] = None
     strength: str = "none"            # clear | some | unclear | none
     summary: str = ""
+    summary_without_hours: str = ""
     examples: str = ""
     quiet_utc: Optional[tuple[int, int]] = None
     rhythm: str = ""                  # work_hours | personal_offhours | mixed
@@ -80,10 +81,12 @@ class Hint:
         return asdict(self)
 
     def for_a_person(self) -> dict:
-        """The same without working hours, which a brand may publish about itself
-        but a search shouldn't work out about somebody."""
-        return self.to_dict() | dict(rhythm="", rhythm_note="", weekday_work_share=None,
-                                     evening_weekend_share=None)
+        """Only the guess itself. When somebody works, sleeps or posts through the day is
+        fine to tell a brand about itself, but not to work out about a person."""
+        return dict(posts=self.posts, platforms=self.platforms, offset=self.offset, low=self.low, high=self.high,
+                    strength=self.strength, examples=self.examples,
+                    summary=self.summary_without_hours or self.summary,
+                    automation=self.automation, automation_note=self.automation_note)
 
 
 def _offset_label(offset: int) -> str:
@@ -246,9 +249,10 @@ def hint(times: Iterable[str | datetime], platforms: Iterable[str] = ()) -> Hint
         h.summary = (f"Posts go out at all hours, so there's no clear daily rhythm to read "
                      f"(the quietest hours would suggest around {_offset_label(h.offset)}).")
     else:
-        h.summary = (f"Around {_offset_label(h.offset)} (±2 hours){where}. A guess from "
-                     f"{len(hours)} public posts: the account is quietest between "
+        guess = f"Around {_offset_label(h.offset)} (±2 hours){where}. A guess from {len(hours)} public posts"
+        h.summary = (f"{guess}: the account is quietest between "
                      f"{start:02d}:00 and {(start + WINDOW) % 24:02d}:00 UTC.")
+        h.summary_without_hours = f"{guess}, going by when the account goes quiet each day."
         _read_rhythm(h, when)
     _read_automation(h, when)
     return h
