@@ -243,3 +243,30 @@ class TestQuiet:
             assert "failed" in [k for k, _ in _events(r)]
         assert "lookup failed: RuntimeError" in caplog.text and "line " in caplog.text
         assert "ana@example.com" not in caplog.text
+
+    def test_a_failed_background_step_doesnt_print_who_was_searched(self, client, monkeypatch, caplog):
+        import gc
+
+        async def broken(site, name, username, url, http):
+            raise RuntimeError(f"no answer from {url}")
+        monkeypatch.setattr("footprint.app.profile_mod.fetch", broken)
+        with client.stream("GET", "/search/stream?u=harborcoffee") as r:
+            assert "done" in [k for k, _ in _events(r)]
+        gc.collect()  # Python reports a forgotten error when it clears the step away
+        client.get("/healthz")
+        assert "background step failed: RuntimeError" in caplog.text
+        assert "harborcoffee" not in caplog.text
+
+    def test_the_servers_own_crash_report_has_no_searches(self, client):
+        import logging
+        import sys
+        searched = "ana@example.com"
+        try:
+            raise RuntimeError(searched)
+        except RuntimeError:
+            record = logging.LogRecord("uvicorn.error", logging.ERROR, "", 0, "Exception in ASGI application\n", (),
+                                       sys.exc_info())
+        assert logging.getLogger("uvicorn.error").filter(record)
+        shown = logging.Formatter().format(record)
+        assert "Exception in ASGI application: RuntimeError" in shown and "line " in shown
+        assert "ana@" not in shown
