@@ -36,7 +36,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import (brand, check, health, lookup, manifest, match, pagedata, pagefetch, people, pivot, semantic, similar,
+from . import (brand, check, health, lookup, manifest, match, pagedata, pagefetch, people, pivot, podcasts, semantic, similar,
                store, tiers, watchlist)
 from . import phone as phone_mod
 from . import profile as profile_mod
@@ -266,7 +266,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
 
     @app.get("/search/stream")
     async def search_stream(request: Request, u: str = Query(..., min_length=1, max_length=100),
-                            scope: str = "big", nsfw: int = 0, similar_names: int = 0,
+                            scope: str = "big", nsfw: int = 0, similar_names: int = 0, podcast_search: int = 0,
                             name: str = Query("", max_length=80), place: str = Query("", max_length=80),
                             other: str = Query("", max_length=200)):
         st = request.app.state
@@ -340,6 +340,11 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                     await queue.put(("graph", pivoted.graph(assessment["pairs"])))
                     sorted_out = people.sort(everyone, assessment, clues)
                     await queue.put(("people", sorted_out))
+                    if podcast_search:
+                        await queue.put(("podcasts_start", {}))
+                        them = set(sorted_out["them"])
+                        who = podcasts.person(username, [p for p in everyone if p.key in them], clues.name, st.sites)
+                        await queue.put(("podcasts", await podcasts.for_person(who, st.client, st.web)))
                     if similar_names:
                         await queue.put(("similar_start", {}))
                         them = set(sorted_out["them"])
@@ -453,7 +458,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
         async def events() -> AsyncIterator[str]:
             try:
                 async for kind, data in brand.run(name.strip(), handle_list, site.strip(), st.sites,
-                                                  st.client, st.conn, big_only=scope != "all"):
+                                                  st.client, st.conn, big_only=scope != "all", web=st.web):
                     yield _sse(kind, data)
             except Exception as exc:
                 _log_crash("brand report failed", exc)

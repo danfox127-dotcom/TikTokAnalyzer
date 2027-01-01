@@ -342,3 +342,5 @@ footer.foot { color: var(--faint); font-size: 11px; margin-top: 60px; padding-to
   #d-unclear, #d-not_found, #d-cant_exist, #d-skipped, details.drawer:not([open]) { display: none !important; }
   .tile, .panel { break-inside: avoid; }
 }
+
+td.day { white-space: nowrap; }

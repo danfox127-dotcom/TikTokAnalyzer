@@ -85,6 +85,11 @@ Also on that page:
 - a summary and a timeline, each line naming the accounts it came from
 - **Try similar names too**: up to eight variations on the big platforms. Only accounts
   with something tying them to the person are shown
+- **Look for podcasts**: asks Apple Podcasts for the username, the names on the accounts above
+  and their other usernames, then opens each show's public feed. **Probably their show** needs their name *and* a link
+  to one of their accounts or websites. **Mentions them** is somebody else's show that
+  links to them, with the episodes. **Same name only** has nothing to back it up. Apple is
+  sent the names, and only when you tick the box. Only each feed's first 2 MB is read
 - **Find this photo**: links to Google, Yandex and TinEye. The photo's address goes to
   them only when you click
 - **Save as PDF** (folded lists are left out), **Spreadsheet** (everything) and **Data**
@@ -256,6 +261,10 @@ Download it as a single self-contained HTML file to share. It has no outside
 fonts, scripts or pictures, so it opens the same in an email attachment. You
 can also download the data as JSON.
 
+The report also lists **podcasts** on Apple Podcasts that carry the brand's name. One is
+yours if its feed is on your website's domain, and *probably* yours if it is published
+under the brand's name and its description links to you. Anybody could write that, so check. Apple is sent the brand's name.
+
 ## The Watchlist
 
 Press **Track changes** on a brand report to keep it as a starting point: for your
@@ -363,6 +372,7 @@ Site lists from [Sherlock](https://github.com/sherlock-project/sherlock) (MIT)
 and [WhatsMyName](https://github.com/WebBreacher/WhatsMyName) (CC BY-SA 4.0).
 Breach data from [Have I Been Pwned](https://haveibeenpwned.com/) (CC BY 4.0),
 credited wherever a report shows it.
+Podcasts from Apple's public [search service](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/).
 Technology signatures from [webappanalyzer](https://github.com/enthec/webappanalyzer)
 (GPL-3.0). They are downloaded to your computer at run time, not copied into this
 repository. Bot-wall fingerprints are Sherlock's.
@@ -405,6 +415,7 @@ only Wikimedia is sent it. None of these is ever needed.
 | `pagedata.py` | Structured data and embedded profiles in a page already downloaded |
 | `gpg.py` | The names and addresses in a public PGP key |
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
+| `podcasts.py` | Finds podcasts by or about a person or brand, and reads their feeds for proof |
 | `people.py`, `similar.py` | Sorts found accounts by person, with the summary and timeline; tries similar usernames |
 | `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports, a brand's last subdomain list, the Watchlist |
 | `health.py` | The daily self-test |
