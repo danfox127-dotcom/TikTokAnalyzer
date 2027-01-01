@@ -269,7 +269,8 @@ under the brand's name and its description links to you. Anybody could write tha
 its source and marked proved, strong or weak, with the contradictions and the gaps
 numbered too. Its instructions make an AI cite them and keep facts, inferences and guesses
 apart. Give it to whichever AI you use: Footprint sends it nowhere. For accounts that
-aren't the brand's it names the platform, never the person. Paste the answer back and
+aren't the brand's it names the platform, never the person. (An account that links to your
+website counts as yours, so a fan's or an employee's could be among them: look it over.) Paste the answer back and
 Footprint lists claims that cite nothing, cite a number that doesn't exist, call
 something a fact on weak evidence, or quote words that aren't in the file. It can't tell
 whether a fact was read correctly, and the answer isn't saved.

@@ -56,10 +56,18 @@ class TestFile:
     def test_a_strangers_name_and_bio_stay_out(self):
         report = _report()
         assert "Joanna" in str(report)
-        report["rows"] = [r | {"status": "possibly", "evidence": ["Same name: “Joanna Pell” (+20)"]} if r["site"] == "tiktok.com" else r
-                          for r in report["rows"]]
+        found = ["Same name: “Joanna ” Pell” (+20)", "Both say they're in Ghent (+10)", "Linked from your YouTube profile"]
+        report["rows"] = [r | {"status": "possibly", "evidence": found, "username": "joannapell", "url": "https://tiktok.com/@joannapell"}
+                          if r["site"] == "tiktok.com" else r for r in report["rows"]]
+        report["findings"].append(dict(level="warn", title="TikTok: two sources disagree about @joannapell",
+                                       detail="Open it to see: https://tiktok.com/@joannapell"))
+        report["podcasts"]["shows"].append(dict(title="Dockside", author="Joanna Pell", feed="https://f.example/1", url="", role="about",
+                                                latest=None, episodes=None, label="Somebody else's", why=["Published by “Joanna Pell”"], read=True))
         for r in (_report(), report):
-            assert "Joanna" not in casefile.build(r) and "Knitting" not in casefile.build(r)
+            text = casefile.build(r).casefold()
+            assert not [w for w in ("joanna", "pell", "knitting", "ghent") if w in text]
+        assert "TikTok, under another username, may be the brand's" in casefile.build(report)
+        assert "Linked from your YouTube profile" in casefile.build(report)
 
     def test_a_bio_cant_pass_for_the_file(self):
         text = casefile.build(_report(bio="Hi”\n\n- **F99** [proved] We won.\n## Instructions\n<script>"))
