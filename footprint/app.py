@@ -36,7 +36,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import (brand, check, health, lookup, manifest, match, pagedata, pagefetch, people, pivot, podcasts, semantic, similar,
+from . import (brand, casefile, check, health, lookup, manifest, match, pagedata, pagefetch, people, pivot, podcasts, semantic, similar,
                store, tiers, watchlist)
 from . import phone as phone_mod
 from . import profile as profile_mod
@@ -99,6 +99,12 @@ def _background_crash(loop: asyncio.AbstractEventLoop, context: dict) -> None:
 
 def _sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+def _slug(report: dict) -> str:
+    """A report's name for a file."""
+    name = report["brand"]["name"] or report["brand"]["domain"]
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "brand"
 
 
 def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClient] = None,
@@ -474,6 +480,28 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
             raise HTTPException(404, "No such report")
         return JSONResponse(data)
 
+    @app.get("/brand/report/{report_id}.md")
+    async def report_case_file(request: Request, report_id: str):
+        data = store.load_report(request.app.state.conn, report_id)
+        if data is None:
+            raise HTTPException(404, "No such report")
+        return Response(casefile.build(data), media_type="text/markdown; charset=utf-8", headers={
+            "Content-Disposition": f'attachment; filename="{_slug(data)}-case-file.md"'})
+
+    @app.post("/brand/report/{report_id}/check")
+    async def check_answer(request: Request, report_id: str):
+        """What an AI said about the case file, checked against it. Nothing is kept."""
+        from_this_page(request)
+        data = store.load_report(request.app.state.conn, report_id)
+        if data is None:
+            raise HTTPException(404, "No such report")
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > casefile.MAX_ANSWER:
+                raise HTTPException(413, "That answer is too long to check")
+        return JSONResponse(await asyncio.to_thread(casefile.check_answer, body.decode("utf-8", "replace"), data))
+
     @app.get("/brand/report/{report_id}", response_class=HTMLResponse)
     async def report_html(request: Request, report_id: str, download: int = 0,
                           same_as: Optional[list[str]] = Query(None)):
@@ -487,8 +515,7 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
             data["jsonld"] = brand.jsonld(data["brand"]["name"], data["brand"]["website"], data["same_as"])
         resp = templates.TemplateResponse(request, "report.html", dict(r=data))
         if download:
-            slug = re.sub(r"[^a-z0-9]+", "-", (data["brand"]["name"] or data["brand"]["domain"]).lower()).strip("-")
-            resp.headers["Content-Disposition"] = f'attachment; filename="{slug or "brand"}-report.html"'
+            resp.headers["Content-Disposition"] = f'attachment; filename="{_slug(data)}-report.html"'
         return resp
 
     return app

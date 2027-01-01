@@ -932,6 +932,8 @@
       }
       picks(r);
       $('#b-json').href = '/brand/report/' + encodeURIComponent(r.id) + '.json';
+      $('#b-case').href = '/brand/report/' + encodeURIComponent(r.id) + '.md';
+      $('#b-answer-out').hidden = true;
     }
 
     function shows(r) {
@@ -1043,6 +1045,38 @@
         sel.removeAllRanges();
         sel.addRange(range);
       });
+    });
+
+    $('#b-case-copy').addEventListener('click', function () {
+      var btn = this;
+      function say(text) { btn.textContent = text; setTimeout(function () { btn.textContent = 'Copy it instead'; }, 2000); }
+      fetch($('#b-case').href).then(function (res) {
+        if (!res.ok) throw new Error();
+        return res.text();
+      }).then(function (text) { return navigator.clipboard.writeText(text); })
+        .then(function () { say('Copied'); }, function () { say("Couldn't copy: download it"); });
+    });
+
+    $('#b-answer-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = $('#b-answer').value.trim(), go = $('#b-answer-go'), list = $('#b-answer-list');
+      if (!text || !report) return;
+      go.disabled = true;
+      fetch('/brand/report/' + encodeURIComponent(report.id) + '/check', { method: 'POST', body: text,
+        headers: { 'Content-Type': 'text/plain' } }).then(function (res) {
+        return res.json().then(function (d) { if (!res.ok) throw new Error(d.detail); return d; });
+      }).then(function (d) {
+        $('#b-answer-title').textContent = d.problems.length ? count(d.problems.length, 'thing') + ' to look at'
+          : d.claims ? 'Every citation checks out' : 'No citations found';
+        $('#b-answer-sub').textContent = count(d.claims, 'claim') + ' found, using ' + d.cited + ' of the ' + d.facts
+          + ' numbered entries.' + (d.labelled ? '' : " The AI didn't label its claims as fact, inference or guess.");
+        list.textContent = '';
+        d.problems.forEach(function (p) { list.appendChild(finding({ level: 'warn', title: p.says, detail: p.text })); });
+      }).catch(function (err) {
+        $('#b-answer-title').textContent = "Couldn't check it";
+        $('#b-answer-sub').textContent = err.message;
+        list.textContent = '';
+      }).then(function () { go.disabled = false; $('#b-answer-out').hidden = false; });
     });
 
     if (form.hasAttribute('data-start')) start();  // "Check now" on the Watchlist
