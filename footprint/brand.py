@@ -326,17 +326,22 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
     # Accounts somebody else names as the brand's: its own confirmed profiles, and Wikidata.
     named: dict[tuple[str, str], list[dict]] = {}
 
-    def vouch(site: str, username: str, url: str, how: str) -> None:
+    def vouch(site: str, username: str, how: str, sure: bool) -> None:
         says = named.setdefault((site, username.casefold()), [])
         if how not in [s["how"] for s in says]:
-            says.append(dict(url=url, how=how))
+            says.append(dict(how=how, sure=sure))
+
+    def rated(says: list[dict]) -> str:
+        return "probably" if any(s["sure"] for s in says) else "possibly"
 
     for p in confirmed:
         for link in p.links:
             if sites and (to := profile_from_link(link, sites)) and to[0] != p.site:
-                vouch(*to, link, f"Linked from your {p.name} profile")
+                # Anyone can link to the brand's website. Only a profile the website links to
+                # as well can speak for it.
+                vouch(*to, f"Linked from your {p.name} profile", bool(website.links_to(p.site, p.username)))
     for a in (listed_on or {}).get("accounts") or []:
-        vouch(a["site"], a["username"], a["url"], "Listed as an official account on Wikidata")
+        vouch(a["site"], a["username"], "Listed as an official account on Wikidata", True)
     conflicts: list[dict] = []
 
     # 2. Rate everything that was found.
@@ -369,13 +374,14 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
                 evidence.extend(best.reasons)
                 if says := named.get((site, r["username"].casefold())):
                     named_only = status not in ("confirmed", "probably")
-                    status = "confirmed" if status == "confirmed" else "probably"
+                    if named_only:
+                        status = rated(says)
                     linked_already = any("links to their" in e for e in best.reasons)
                     evidence.extend(s["how"] for s in says
                                     if not (linked_already and s["how"].startswith("Linked from")))
                 if p is not None and p.hidden:
                     evidence.append(p.note or "Details hidden by the platform")
-            if p is not None and status in ("confirmed", "probably"):
+            if p is not None and status in ("confirmed", "probably") and not named_only:
                 ours.append(p)
             rows.append(dict(site=site, name=r["name"], username=r["username"], url=r["url"],
                              status=status, label=ROW_WORDS[status], confidence=r.get("confidence", ""),
@@ -413,13 +419,13 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
             if r["status"] == "not_found":
                 status = "unknown"
                 evidence.append("The platform said there's no such account, so one of them is wrong")
-                conflicts.append(dict(name=r["name"], username=r["username"], url=says[0]["url"],
+                conflicts.append(dict(name=r["name"], username=r["username"], url=r["url"],
                                       how=evidence[0]))
             else:
-                status = "probably"
+                status = rated(says)
                 evidence.append(f"Couldn't check the platform itself: {r.get('reason', '')}")
-            rows.append(dict(site=site, name=r["name"], username=r["username"], url=says[0]["url"],
-                             status=status, label=ROW_WORDS[status], confidence="", evidence=evidence,
+            rows.append(dict(site=site, name=r["name"], username=r["username"], url=r["url"],
+                             status=status, label=ROW_WORDS[status], confidence="", evidence=evidence, named_only=True,
                              reason=r.get("reason", ""), big=r.get("big", False), profile=None))
         if found or listed:
             continue
@@ -436,7 +442,7 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
     findings = consistency(website, rows, ours, now, mail=mail, phones=phones, breaches=breaches,
                            domain=domain, listed_on=listed_on, conflicts=conflicts)
     posting = time_hint([t for p in ours for t in p.post_times], [p.name for p in ours if p.post_times])
-    same_as = [r["url"] for r in rows if r["status"] in ("confirmed", "probably")]
+    same_as = [r["url"] for r in rows if r["status"] in ("confirmed", "probably") and not r.get("named_only")]
     return dict(
         brand=dict(name=brand_name, website=website.url, domain=website.domain, handles=handles),
         website=website.to_dict(), rows=rows, findings=findings, posting=posting.to_dict(),
@@ -460,7 +466,7 @@ def _flag_impersonators(rows: list[dict], now: datetime) -> None:
         return
     for r in rows:
         days = age(r)
-        if r["status"] in ("taken", "possibly") and days is not None and days < match.NEW_ACCOUNT.days:
+        if (r["status"] in ("taken", "possibly") or r.get("named_only")) and days is not None and days < match.NEW_ACCOUNT.days:
             r["impersonator_risk"] = "high"
             r["evidence"].append(f"Possible impersonator: made {days} days ago, while your confirmed accounts are "
                                  f"{sum(ages) / len(ages) / 365:.0f} years old on average")
@@ -577,10 +583,15 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
     for c in conflicts or []:
         add("warn", f"{c['name']}: two sources disagree about @{c['username']}",
             f"{c['how']}, but {c['name']} said it doesn't exist. Open it to see: {c['url']}")
-    missing = [r["name"] for r in rows if r["status"] == "probably"]
-    if missing and website.error:  # can't say what a page we couldn't read leaves out
-        add("info", "Probably yours: worth a look", ", ".join(missing))
-    elif missing:
+    missing = [r["name"] for r in rows if r["status"] == "probably" and not r.get("named_only")]
+    # Nothing on these accounts themselves shows it. Nor can anyone say what a page
+    # that couldn't be read leaves out.
+    look = [r["name"] for r in rows if r.get("named_only") and r["status"] != "unknown"]
+    if website.error:
+        look, missing = missing + look, []
+    if look:
+        add("info", "These may be yours: worth a look", ", ".join(look))
+    if missing:
         add("warn", "Probably yours, but not on your website",
             f"Link these from {website.domain} and add them to sameAs: {', '.join(missing)}")
     for r in rows:
@@ -621,7 +632,9 @@ def jsonld(name: str, url: str, same_as: list[str]) -> str:
     block = {"@context": "https://schema.org", "@type": "Organization", "name": name or None,
              "url": url, "sameAs": same_as}
     block = {k: v for k, v in block.items() if v not in (None, "")}
-    return '<script type="application/ld+json">\n' + json.dumps(block, indent=2) + "\n</script>"
+    # Addresses can come from other people's pages, and nothing in one may end the script.
+    text = json.dumps(block, indent=2).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    return '<script type="application/ld+json">\n' + text + "\n</script>"
 
 
 # ---------------------------------------------------------------------- run --

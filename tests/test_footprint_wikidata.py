@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from footprint import check, watchlist, wikidata
-from footprint.brand import Website, build
+from footprint.brand import Website, build, jsonld
 from footprint.manifest import HONEST_AGENT, USER_AGENT, Probe, Site, agent_for
 from footprint.profile import Profile
 
@@ -119,7 +119,7 @@ class TestReport:
         rows, _ = self._build(_result("tiktok.com", "found"), profiles=[stranger])
         assert rows["tiktok.com"]["named_only"]
         kept = watchlist.snapshot(dict(website={}, rows=list(rows.values())))
-        assert kept["accounts"]["tiktok.com/harbor"]["status"] == "ours"
+        assert kept["accounts"]["tiktok.com/harbor"]["status"] == "named"
         assert "Knitting" not in str(kept) and "Joanna" not in str(kept)
 
     def test_the_brands_own_profile_can_name_an_account_too(self):
@@ -130,6 +130,30 @@ class TestReport:
         assert rows["instagram.com"]["status"] == "unknown"
         assert "Linked from your YouTube profile" in rows["instagram.com"]["evidence"]
 
+    def test_a_stranger_linking_to_the_website_cant_vouch_for_others(self):
+        """Anyone can link to harbor.coffee. Only a profile it links to as well speaks for it."""
+        fake = Profile(site="youtube.com", name="YouTube", username="harbor", url="https://youtube.com/harbor",
+                       links=["https://harbor.coffee", "https://x.com/harbor"])
+        asked = [_result("youtube.com", "found"), _result("x.com", "found")]
+        also = Profile(site="x.com", name="X", username="harbor", url="https://x.com/harbor", display_name="Joanna",
+                       created_at="2026-12-01T00:00:00+00:00")
+        rows, _ = self._build(*asked, listed=None, profiles=[fake, also])
+        assert rows["x.com"]["status"] == "possibly"
+        trusted = Website(url="https://harbor.coffee/", domain="harbor.coffee", profiles=[
+            dict(site="youtube.com", username="harbor", url="https://youtube.com/harbor", how="link")])
+        rows, _ = self._build(*asked, listed=None, profiles=[fake, also], website=trusted)
+        assert rows["x.com"]["status"] == "probably"
+
+    def test_an_account_only_named_isnt_offered_as_sameas(self):
+        rows, _ = self._build(_result("x.com", "unclear"))
+        report = build("Harbor", ["harbor"], Website(url="https://harbor.coffee/", domain="harbor.coffee"),
+                       [_result("x.com", "unclear")], {}, listed_on=self.LISTED)
+        assert rows["x.com"]["named_only"] and report["same_as"] == []
+
+    def test_an_address_cant_break_out_of_the_sameas_block(self):
+        block = jsonld("Harbor </script>", "https://harbor.coffee", ["https://x.com/a</script><script>alert(1)</script>"])
+        assert block.count("</script>") == 1 and block.count("<script") == 1
+
     def test_gaps_in_the_entry_are_pointed_out(self):
         channel = Profile(site="youtube.com", name="YouTube", username="harbor", url="https://youtube.com/harbor",
                           links=["https://harbor.coffee"])
@@ -139,7 +163,7 @@ class TestReport:
     def test_a_website_that_couldnt_be_read_isnt_said_to_leave_things_out(self):
         unread = Website(url="https://harbor.coffee/", domain="harbor.coffee", error="The website answered 403")
         _, findings = self._build(_result("x.com", "unclear"), website=unread)
-        assert "Probably yours: worth a look" in findings and "Probably yours, but not on your website" not in findings
+        assert "These may be yours: worth a look" in findings and "Probably yours, but not on your website" not in findings
 
 
 class TestDoubtedNo:

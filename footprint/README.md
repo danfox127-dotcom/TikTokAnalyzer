@@ -225,6 +225,8 @@ Give it a brand name, the official website, and up to five handles.
    [Optional settings](#optional-settings)). If an entry's official website is yours, the
    accounts it lists are checked too, and count as *probably ours*: anyone can edit
    Wikidata, so it never confirms anything. Only the brand's name and domain are sent.
+   An account only somebody else names is never ticked for `sameAs`, in case the handle
+   has changed hands
 5. **What to fix:**
    - confirmed accounts your Wikidata entry leaves out
    - different names, photos or locations across your profiles
