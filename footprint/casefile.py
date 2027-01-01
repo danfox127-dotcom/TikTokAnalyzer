@@ -109,6 +109,26 @@ def _searched(row: dict, r: dict) -> bool:
     return row["username"].casefold() in {h.casefold() for h in r["brand"]["handles"]}
 
 
+def _mask(text: str, r: dict) -> str:
+    """Findings and Watchlist changes name accounts. Keep the brand's and the usernames that
+    were searched; any other could be a person's name."""
+    known = [row for row in r["rows"] if _ours(row) or _searched(row, r)]
+    names = {n.casefold() for n in [*r["brand"]["handles"], *(row["username"] for row in known), r["brand"]["domain"],
+                                    (r.get("mail") or {}).get("domain") or ""]}
+    urls = {row["url"].casefold().rstrip("/") for row in known} | {((r.get("wikidata") or {}).get("url") or "").casefold()}
+
+    def address(m: re.Match) -> str:
+        url = m.group(0).rstrip(".,;)").casefold().rstrip("/")
+        return m.group(0) if url in urls or ("." + url.split("/")[2]).endswith("." + r["brand"]["domain"]) else "(another address)"
+
+    def name(m: re.Match) -> str:
+        return m.group(0) if m.group(1).rstrip(".").casefold() in names else "(another username)"
+
+    # Addresses first, and only names outside them: an address can have an @ in it.
+    return "".join(re.sub(r"https?://\S+", address, part) if part.startswith("http") else re.sub(r"@([\w.-]+(?:/[\w.-]+)*)", name, part)
+                   for part in re.split(r"(https?://\S+)", text))
+
+
 def _ours(row: dict) -> bool:
     return row["status"] in ("confirmed", "probably") and not row.get("named_only")
 
@@ -208,7 +228,7 @@ def _podcasts(c: CaseFile, r: dict) -> None:
         c.fact({"ours": PROVED, "name": WEAK}.get(s["role"], STRONG),
                f"{_quote(s['title'], 160)}, by {'somebody else' if s['role'] == 'about' else _quote(s['author'], 120)}. Newest episode {s['latest'] or 'not given'}"
                + (f", {s['episodes']} listed" if s.get("episodes") else "") + f". {_plain('. '.join(w for w in s['why'] if not w.startswith('Published by')) or s['label'])}.",
-               f"Apple Podcasts; {_plain(s['feed'], 200)}")
+               "Apple Podcasts" if s["role"] == "about" else f"Apple Podcasts; {_plain(s['feed'], 200)}")
 
 
 def _behind(c: CaseFile, r: dict) -> None:
@@ -240,14 +260,10 @@ _SAID = ("Couldn't read the website", "Your handle is taken", "Free to claim", "
 
 def _doubts(c: CaseFile, r: dict) -> None:
     c.section("Contradictions and things that don't line up")
-    # The findings name accounts too, and these may be somebody else's.
-    hide = [w for row in r["rows"] if not _ours(row) and not _searched(row, r) for w in (row["url"], "@" + row["username"])]
     for f in r["findings"]:
         if f["level"] != "good" and not f["title"].startswith(_SAID):
             text = f["title"] + (f": {f['detail']}" if f["detail"] else "")
-            for words in hide:
-                text = re.sub(re.escape(words) + r"(?![\w-])", "(another username)", text, flags=re.I)
-            c.note("C", _plain(text))
+            c.note("C", _plain(_mask(text, r)))
 
     c.section("Gaps: not checked, or couldn't be")
     names = _list("@" + _plain(h, 80) for h in r["brand"]["handles"])
@@ -287,7 +303,7 @@ def _late(c: CaseFile, r: dict) -> None:
         names = [_plain(n["name"], 120) for n in subs["names"][:MAX_SUBDOMAINS]]
         c.fact(STRONG, f"{subs['total']} subdomains are on public record" + (f". The newest: {_list(names)}" if names else "") + ".", subs["source"])
     for change in changes.get("changes") or []:
-        c.fact(STRONG, f"Changed since {_day(changes.get('since')) or 'last time'}: {_plain(change['title'])}. {_plain(change['detail'])}".strip(),
+        c.fact(STRONG, f"Changed since {_day(changes.get('since')) or 'last time'}: {_plain(_mask(change['title'], r))}. {_plain(_mask(change['detail'], r))}".strip(),
                "Footprint's Watchlist")
 
 

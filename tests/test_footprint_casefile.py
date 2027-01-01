@@ -61,8 +61,12 @@ class TestFile:
                           if r["site"] == "tiktok.com" else r for r in report["rows"]]
         report["findings"].append(dict(level="warn", title="TikTok: two sources disagree about @joannapell",
                                        detail="Open it to see: https://tiktok.com/@joannapell"))
-        report["podcasts"]["shows"].append(dict(title="Dockside", author="Joanna Pell", feed="https://f.example/1", url="", role="about",
+        report["podcasts"]["shows"].append(dict(title="Dockside", author="Joanna Pell", feed="https://joannapell.example/rss", url="", role="about",
                                                 latest=None, episodes=None, label="Somebody else's", why=["Published by “Joanna Pell”"], read=True))
+        report["changes"] = dict(since="2026-12-01", changes=[
+            dict(title="Your account is gone: TikTok @joanna.pell", detail="https://tiktok.com/@joanna.pell"),
+            dict(title="New account of yours: YouTube @harbor", detail="https://youtube.com/harbor")])
+        assert "YouTube @harbor. https://youtube.com/harbor" in casefile.build(report)
         for r in (_report(), report):
             text = casefile.build(r).casefold()
             assert not [w for w in ("joanna", "pell", "knitting", "ghent") if w in text]
