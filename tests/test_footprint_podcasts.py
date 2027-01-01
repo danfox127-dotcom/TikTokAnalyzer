@@ -111,6 +111,20 @@ class TestAsking:
         assert [r.url.params["term"] for r in apple] == ["Ana Ruiz", "anaruiz", "ruizbakes"]
         assert {r.headers["user-agent"] for r in apple} == {"Footprint/2.0"}
 
+    def test_one_odd_feed_doesnt_cost_the_others(self, monkeypatch):
+        odd = _feed("", ("Ep", "x.com/anaruiz")).replace("2026 08:00:00 +0000", "0001 00:00:00 +9999")
+        assert judge(_show("Tom Bell"), odd, WHO).role == "mentioned"
+        real = podcasts.judge
+        monkeypatch.setattr(podcasts, "judge", lambda s, f, w: 1 / 0 if s.title == "Odd" else real(s, f, w))
+
+        def handler(request):
+            if request.url.host == "itunes.apple.com":
+                return _apple(("Odd", "Ana Ruiz", "https://feeds.example/1"), ("Slow Bread", "Ana Ruiz", "https://feeds.example/2"))
+            return httpx.Response(200, text=_feed("x.com/anaruiz"), headers={"content-type": "text/xml"})
+
+        got = _ask(handler, lambda c: podcasts.for_person(WHO, c, c))
+        assert [s["title"] for s in got["shows"]] == ["Slow Bread"]
+
     def test_no_answer_is_said_not_taken_for_none(self):
         got = _ask(lambda r: httpx.Response(403), lambda c: podcasts.for_person(WHO, c, c))
         assert not got["checked"] and got["error"] == podcasts.NO_ANSWER and got["shows"] == []
@@ -135,6 +149,11 @@ class TestBrand:
     ])
     def test_role(self, author, title, feed_at, feed, role):
         assert judge_brand(_show(author, title, feed_at), feed, "Harbor Coffee", "harbor.coffee").role == role
+
+    def test_a_page_on_a_shared_site_proves_nothing(self):
+        """For medium.com/harbor, a feed on medium.com could be anybody's."""
+        show = _show("Harbor", "Radio", "https://medium.com/feed/someone")
+        assert judge_brand(show, _feed("See medium.com/someone"), "Harbor", "").role == "name"
 
     def _findings(self, *shows):
         site = Website(url="https://harbor.coffee/", domain="harbor.coffee")

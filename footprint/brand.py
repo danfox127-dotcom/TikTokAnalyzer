@@ -704,7 +704,9 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
     registries = domain_intel.start(website.domain, client, tell, conn=conn)
     registries["technology"] = asyncio.create_task(built_with())
     lookup = asyncio.create_task(wikidata.find(brand_name, website.domain, client))
-    shows = asyncio.create_task(podcasts.for_brand(brand_name or website.name, website.domain, client, web)) if web else None
+    shows = asyncio.create_task(podcasts.for_brand(
+        brand_name or website.name, website.domain, client, web,
+        own=website.domain not in sites and website.domain not in domain_intel.SHARED_HOSTS)) if web else None
     background = [*registries.values(), lookup] + ([shows] if shows else [])
     try:
         async for event in _report(brand_name, handles, website, sites, client, conn, big_only,

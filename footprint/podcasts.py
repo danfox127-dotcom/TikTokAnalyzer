@@ -32,7 +32,6 @@ import time
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from typing import Optional
-from urllib.parse import urlparse
 
 import httpx
 
@@ -131,7 +130,7 @@ def _episode(item: str) -> dict:
     link = _tag(item, "link")
     try:
         at = parsedate_to_datetime(_tag(item, "pubDate")).date().isoformat()
-    except (ValueError, TypeError, IndexError):
+    except (ValueError, TypeError, IndexError, OverflowError):
         at = None
     return dict(title=(strip_html(_tag(item, "title")) or "Untitled")[:160],
                 url=link if re.match(r"https?://", link) else None, at=at)
@@ -270,7 +269,11 @@ async def _open(shows: list[Show], web: httpx.AsyncClient, use, stop_at: float) 
         async with gate:
             page = await pagefetch.get(show.feed, web, ("xml", "rss", "text/plain"))
         show.read = not page.error
-        await asyncio.to_thread(use, show, None if page.error else page.text)
+        try:
+            await asyncio.to_thread(use, show, None if page.error else page.text)
+        except Exception as exc:  # one odd feed mustn't cost the others
+            logger.debug("couldn't make sense of a feed: %s", type(exc).__name__)
+            show.read, show.role = False, ""
 
     tasks = [asyncio.create_task(one(s)) for s in shows]
     if tasks:
@@ -310,13 +313,15 @@ async def for_person(who: Person, client: httpx.AsyncClient, web: httpx.AsyncCli
 # ------------------------------------------------------------------- a brand --
 
 def judge_brand(show: Show, feed: Optional[str], name: str, domain: str) -> Show:
+    """``domain`` is empty for a brand whose website is a page on somebody else's, like
+    medium.com/brand: a feed or a link there says nothing about whose show it is."""
     header, _ = split(feed or "")
-    host = (urlparse(show.feed).hostname or "").lower()
+    host = link_host(show.feed) or ""
     want = f" {fold(name)} " if fold(name) else None
-    if host == domain or host.endswith("." + domain):
+    if domain and (host == domain or host.endswith("." + domain)):
         show.role = "ours"
         show.why.append(f"Its feed is on {host}")
-    elif feed and re.search(r"(?<![\w-])" + re.escape(domain) + r"(?![\w-]|\.\w)", header.casefold()):
+    elif feed and domain and re.search(r"(?<![\w-])" + re.escape(domain) + r"(?![\w-]|\.\w)", header.casefold()):
         show.role = "likely" if want and want in f" {fold(show.author)} " else "about"
         show.why.append(f"The show's description links to {domain}")
         if show.role == "likely":
@@ -326,21 +331,23 @@ def judge_brand(show: Show, feed: Optional[str], name: str, domain: str) -> Show
     elif want and want in f" {fold(show.author)} ":
         show.role = "name"
         show.why.append(f"Published by “{show.author}”, but " + (
-            f"nothing in the show's description links to {domain}" if feed else "its feed couldn't be opened to check"))
+            f"nothing in the show's description links to {domain or 'your website'}" if feed else "its feed couldn't be opened to check"))
     elif want and want in f" {fold(show.title)} ":
         show.role = "about"
         show.why.append(f"Published by “{show.author}”")
     return show
 
 
-async def for_brand(name: str, domain: str, client: httpx.AsyncClient, web: httpx.AsyncClient) -> dict:
+async def for_brand(name: str, domain: str, client: httpx.AsyncClient, web: httpx.AsyncClient, *,
+                    own: bool = True) -> dict:
+    """``own``: is the whole domain the brand's, rather than a page on a shared site?"""
     stop_at = time.monotonic() + BUDGET
     term = name.strip() or domain
     shows, answered = await _all([term], client, 50)
     if not answered:
         return dict(checked=False, tried=[term], looked_at=0, shows=[], error=NO_ANSWER)
-    near = [s for s in shows if f" {fold(term)} " in f" {fold(s.author)} {fold(s.title)} " or domain in s.feed]
+    near = [s for s in shows if f" {fold(term)} " in f" {fold(s.author)} {fold(s.title)} " or (own and domain in s.feed)]
     chosen = near[:MAX_BRAND_FEEDS]
-    await _open(chosen, web, lambda show, feed: judge_brand(show, feed, term, domain), stop_at)
+    await _open(chosen, web, lambda show, feed: judge_brand(show, feed, term, domain if own else ""), stop_at)
     return dict(checked=True, tried=[term], looked_at=len(chosen), shows=_sorted(chosen), error=None,
                 more=len(shows) >= 50 or len(near) > len(chosen))
