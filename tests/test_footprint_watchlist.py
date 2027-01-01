@@ -60,6 +60,8 @@ class TestDiff:
         assert "not_ours" in changes(_report(ours), _report(named))
         assert "new_account" in changes(_report(missing=["tiktok.com/harbor"]), _report(named))
         assert "account_gone" in changes(_report(named), _report(missing=["tiktok.com/harbor"]))
+        unclear = _report(named, unknown=["tiktok.com/harbor"])  # named, and the platform didn't answer
+        assert not changes(_report(ours), unclear) and not changes(unclear, _report(ours))
         merged = watchlist.carry_over(watchlist.snapshot(_report(_row("tiktok.com", "confirmed", bio="Coffee"))),
                                       watchlist.snapshot(_report(named)))
         assert "Joanna" not in json.dumps(merged) and "Coffee" not in json.dumps(merged)

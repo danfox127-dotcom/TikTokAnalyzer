@@ -45,6 +45,8 @@ def snapshot(report: dict) -> Optional[dict]:
     for row in report["rows"]:
         if row["status"] not in OURS + ("possibly", "taken", "dead_link"):
             continue
+        if row.get("named_only") and accounts.get(account_key(row["site"], row["username"])):
+            continue  # the platform didn't say today, which is no news
         # "named": only somebody else calls it the brand's. It could have changed hands.
         entry = {"status": "named" if row.get("named_only") else "ours" if row["status"] in OURS else "gone" if row["status"] == "dead_link" else "others",
                  "name": row["name"], "username": row["username"], "url": row["url"]}
