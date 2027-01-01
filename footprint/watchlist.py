@@ -48,7 +48,9 @@ def snapshot(report: dict) -> Optional[dict]:
         entry = {"status": "ours" if row["status"] in OURS else "gone" if row["status"] == "dead_link" else "others",
                  "name": row["name"], "username": row["username"], "url": row["url"]}
         p = row.get("profile")
-        if entry["status"] == "ours" and p:
+        # An account only somebody else calls the brand's could have changed hands, so its
+        # name, bio and photo may be a stranger's: those aren't kept.
+        if entry["status"] == "ours" and p and not row.get("named_only"):
             entry |= {"display_name": p.get("display_name"), "bio": p.get("bio"),
                       "photo": p.get("photo_hashes") or {}, "photo_hash": p.get("photo_hash")}
         accounts[account_key(row["site"], row["username"])] = entry

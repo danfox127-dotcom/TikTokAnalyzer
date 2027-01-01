@@ -57,6 +57,11 @@ USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
 )
+# Footprint's own name, for sites that answer it better. Instagram sends anything
+# claiming to be Chrome an empty page for every account, real or not, and answers a
+# program that says what it is (seen 2027-01-01).
+HONEST_AGENT = "Footprint/2.0"
+HONEST_SITES = {"instagram.com"}
 
 
 def home() -> Path:
@@ -168,6 +173,11 @@ OLD_ADDRESS = {"whatsmyname:YouTube Channel", "whatsmyname:YouTube User", "whats
 
 
 # ---------------------------------------------------------------- site keys --
+
+def agent_for(url: str) -> str:
+    """Who to say is asking, for an address."""
+    return HONEST_AGENT if site_key(url) in HONEST_SITES else USER_AGENT
+
 
 def site_key(url: str) -> str:
     """The domain a profile address lives on, ignoring ``www.`` and the

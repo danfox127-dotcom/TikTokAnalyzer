@@ -8,7 +8,7 @@ from footprint import config
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("FOOTPRINT_HOME", str(tmp_path))
-    for name in ("GITHUB_TOKEN", "FOOTPRINT_OLLAMA_URL", "FOOTPRINT_OLLAMA_MODEL"):
+    for name in ("GITHUB_TOKEN", "FOOTPRINT_CONTACT", "FOOTPRINT_OLLAMA_URL", "FOOTPRINT_OLLAMA_MODEL"):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
 

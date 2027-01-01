@@ -39,7 +39,7 @@ import httpx
 from favorites.resolve import parse_meta
 
 from . import config, gpg, pagedata
-from .manifest import ALIASES, USER_AGENT
+from .manifest import ALIASES, USER_AGENT, agent_for
 
 logger = logging.getLogger(__name__)
 
@@ -539,7 +539,7 @@ def not_a_profile(p: Profile, status: int, final: str, title: str) -> Optional[s
 async def _page(p: Profile, client: httpx.AsyncClient) -> None:
     """OpenGraph tags from the profile page itself (and TikTok's embedded data)."""
     resp = await client.get(p.url, timeout=TIMEOUT, follow_redirects=True,
-                            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"})
+                            headers={"User-Agent": agent_for(p.url), "Accept-Language": "en-US,en;q=0.9"})
     final = str(resp.url)
     html = "html" in resp.headers.get("content-type", "html")
     meta, title = parse_meta(resp.text) if html else ({}, None)

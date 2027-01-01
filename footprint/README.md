@@ -52,7 +52,9 @@ Sherlock's records only the "missing" side.
 - **Found · likely** — no "not found" message, but this site only has one sign
   to check, so it isn't confirmed. Footprint asks the same site about a made-up
   name straight away, and only keeps the hit if the answer to that is no.
-- **Not found** — confirmed or likely, the same way.
+- **Not found** — confirmed or likely, the same way. On the big platforms, where a
+  wrong "no" could be taken for a free name, Footprint also asks about a well-known
+  account. If the site says that one doesn't exist either, the answer is unclear.
 - **Unclear** — a bot wall (Cloudflare and the like), a refusal, a timeout, or a
   page that looks like neither answer. Sherlock calls most of these "found".
   Footprint never does.
@@ -216,7 +218,15 @@ Give it a brand name, the official website, and up to five handles.
    (a squatter or an impersonator).
 3. Where the handle is free, it says so. Where the website links to a profile
    that no longer exists, it says that too.
-4. **What to fix:**
+   It never calls a handle free when your other profiles or
+   [Wikidata](https://www.wikidata.org) list it as yours; it says the sources
+   disagree, with the address to look at.
+4. **Wikidata as a second opinion** (off until you set `FOOTPRINT_CONTACT`, see
+   [Optional settings](#optional-settings)). If an entry's official website is yours, the
+   accounts it lists are checked too, and count as *probably ours*: anyone can edit
+   Wikidata, so it never confirms anything. Only the brand's name and domain are sent.
+5. **What to fix:**
+   - confirmed accounts your Wikidata entry leaves out
    - different names, photos or locations across your profiles
    - profiles that don't link back to the site
    - different handles on different platforms
@@ -232,11 +242,11 @@ Give it a brand name, the official website, and up to five handles.
    - a domain registered less than 180 days ago, or running out within 60
    - a possible impersonator: an account under 90 days old with your handle, when
      your own are over two years old on average
-5. **What the public records say about your domain** (see below). For a profile
+6. **What the public records say about your domain** (see below). For a profile
    your website links to that no longer exists, the report also links the last
    copy the Wayback Machine saved.
-6. **When your accounts post**, as a 24-hour chart.
-7. **A ready-to-paste JSON-LD block** with the `sameAs` list. Search engines and
+7. **When your accounts post**, as a 24-hour chart.
+8. **A ready-to-paste JSON-LD block** with the `sameAs` list. Search engines and
    AI assistants use it to tie your accounts to your organisation. Untick
    anything that isn't yours before copying.
 
@@ -377,7 +387,11 @@ requests an hour, not 60) and `FOOTPRINT_OLLAMA_URL`, the address of an
 [Ollama](https://ollama.com) model on your own computer (`http://localhost:11434`).
 Searches and look-ups then ask it whether two bios state the same facts in different words,
 worth 10 points at most, and only for facts it can quote from both. Any address that
-isn't this computer is refused. Neither is ever needed.
+isn't this computer is refused.
+
+`FOOTPRINT_CONTACT`, a web address or email you can be reached at, turns on the
+Wikidata check in brand reports. Wikimedia asks every automated tool for one, and
+only Wikimedia is sent it. None of these is ever needed.
 
 ## For developers
 
