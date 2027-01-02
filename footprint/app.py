@@ -353,10 +353,14 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                         await queue.put(("podcasts", await podcasts.for_person(who, st.client, st.web)))
                     if similar_names:
                         await queue.put(("similar_start", {}))
-                        them = set(sorted_out["them"])
+
+                        async def tell(done: int, of: int) -> None:
+                            await queue.put(("similar_progress", dict(done=done, of=of)))
+                        answered = {k for k, s in asked.items() if s in ("found", "not_found")} | {
+                            k for k, r in pivoted.results.items() if r.status in ("found", "not_found")}
                         await queue.put(("similar", await similar.find(
-                            username, [p for p in everyone if p.key in them], clues, st.sites, st.client,
-                            st.conn, {p.key for p in everyone})))
+                            username, similar.who(everyone, sorted_out), clues, st.sites, st.client, st.conn,
+                            answered | {p.key for p in everyone}, pivoted=pivoted, tell=tell)))
                     await queue.put(("done", dict(seconds=round(time.monotonic() - started, 1),
                                                   searched=searched, counts=counts)))
                 except Exception as exc:  # tell the page rather than hang it

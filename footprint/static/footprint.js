@@ -397,8 +397,8 @@
       pivots.reset();
       $('#hero-name').textContent = '@' + u;
       ['#big', '#more', '#same-grid'].forEach(function (s) { $(s).textContent = ''; });
-      ['#p-summary', '#p-buckets', '#s-tiles', '#t-rows'].forEach(function (s) { $(s).textContent = ''; });
-      ['#people', '#similar', '#timeline', '#pods', '#o-names'].forEach(function (s) { $(s).hidden = true; });
+      ['#p-summary', '#p-buckets', '#s-tiles', '#s-others', '#s-tried', '#t-rows'].forEach(function (s) { $(s).textContent = ''; });
+      ['#people', '#similar', '#timeline', '#pods', '#o-names', '#s-maybe', '#s-names'].forEach(function (s) { $(s).hidden = true; });
       $('#live').hidden = false;
       profiles = {}; sorted = null; similar = null; podcasts = null;
       ['#more-wrap', '#same', '#tz'].forEach(function (s) { $(s).hidden = true; });
@@ -547,16 +547,35 @@
 
     function onSimilar(s) {
       similar = s;
-      $('#s-status').textContent = !s.tried.length ? 'There were no similar names to try.'
-        : 'Tried ' + s.tried.map(function (t) { return '@' + t; }).join(', ') + ' on the big platforms. '
+      var inUse = s.tried.filter(function (t) { return t.kind === 'known'; }).length;
+      $('#s-status').textContent = !s.tried.length ? (s.note || 'There were no other names to try.')
+        : 'Tried ' + count(s.tried.length, 'name') + ' on the big platforms'
+          + (inUse ? ', ' + inUse + ' of them from accounts and pages that look like theirs, or from you' : '') + '. '
           + count(s.found, 'account') + ' exist' + (s.found === 1 ? 's' : '') + '; '
           + (s.accounts.length ? s.accounts.length + ' tied to this person:' : 'none could be tied to this person.');
-      s.accounts.forEach(function (a) {
-        $('#s-tiles').appendChild(el('article', { class: 'tile found' }, [
-          el('div', { class: 'site', text: a.name + ' @' + a.username }),
-          a.score ? el('div', { class: 'state', text: (a.score >= 60 ? 'Very likely' : 'Possibly') + ' the same · ' + a.score }) : null,
-          el('a', { href: safeHref(a.url), target: '_blank', rel: 'noopener', text: a.url.replace(/^https?:\/\/(www\.)?/, '') })
-        ].concat(a.why.map(function (w) { return el('div', { class: 'why because', text: w }); }))));
+      function put(box, rows, good) {
+        rows.forEach(function (a) {
+          box.appendChild(el('article', { class: 'tile' + (good ? ' found' : '') }, [
+            el('div', { class: 'site', text: a.name + ' @' + a.username }),
+            a.score >= 30 ? el('div', { class: 'state', text: (a.score >= 60 ? 'Very likely' : 'Possibly') + ' the same · ' + a.score }) : null,
+            el('a', { href: safeHref(a.url), target: '_blank', rel: 'noopener', text: a.url.replace(/^https?:\/\/(www\.)?/, '') }),
+            el('div', { class: 'why', text: 'Tried because: ' + a.from }),
+            a.compared ? el('div', { class: 'why', text: 'Compared with ' + a.compared }) : null
+          ].concat(a.why.map(function (w) { return el('div', { class: 'why because', text: w }); }))));
+        });
+      }
+      put($('#s-tiles'), s.accounts, true);
+      put($('#s-others'), s.maybe, false);
+      $('#s-maybe').hidden = !s.maybe.length;
+      $('#s-maybe .n').textContent = String(s.maybe.length);
+      $('#s-names').hidden = !s.tried.length;
+      $('#s-names .n').textContent = String(s.tried.length);
+      s.tried.forEach(function (t) {
+        $('#s-tried').appendChild(el('li', {}, [
+          el('span', { class: 'k', text: '@' + t.name }),
+          el('span', { class: 'v', text: t.why + ' · ' + (t.found ? count(t.found, 'account') + (t.found === 1 ? ' exists' : ' exist') : (t.kind === 'known' ? 'no more accounts found' : 'no accounts found'))
+            + (t.tied ? ', ' + t.tied + ' tied to them' : '')
+            + (t.unsure ? ' · no clear answer from ' + count(t.unsure, 'site') : '') })]));
       });
     }
 
@@ -601,7 +620,10 @@
           (p.created_at || '').slice(0, 10), (p.last_active || '').slice(0, 10), (p.links || []).join(' '), a.why.join('; ')]);
       });
       ((similar || {}).accounts || []).forEach(function (a) {
-        rows.push(['Similar username', a.name, a.username, a.url, a.display_name, '', '', '', '', '', a.why.join('; ')]);
+        rows.push(['Other username', a.name, a.username, a.url, a.display_name, '', '', '', '', '', a.why.join('; ')]);
+      });
+      ((similar || {}).maybe || []).forEach(function (a) {
+        rows.push(['Other username, less to go on', a.name, a.username, a.url, a.display_name, '', '', '', '', '', a.why.join('; ')]);
       });
       ((podcasts || {}).shows || []).forEach(function (s) {
         rows.push(['Podcast: ' + s.label, 'Apple Podcasts', '', s.url, s.title, '', '', '', s.latest || '', s.feed,
@@ -678,11 +700,12 @@
       on('graph', pivots.graph);
       on('doubt', onDoubt);
       on('people', onPeople);
+      on('similar_progress', function (p) { $('#s-status').textContent = 'Trying other names… ' + p.done + ' of ' + p.of; });
       on('similar_start', function () {
         $('#similar').hidden = false;
         $('#people').hidden = false;
-        $('#s-status').textContent = 'Trying similar names…';
-        $('#m-phase').textContent = 'Trying similar names…';
+        $('#s-status').textContent = 'Trying other names…';
+        $('#m-phase').textContent = 'Trying other names…';
       });
       on('similar', onSimilar);
       on('podcasts_start', function () {

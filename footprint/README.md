@@ -83,8 +83,16 @@ isn't saved, though the search address carries it to the program on your compute
 Also on that page:
 
 - a summary and a timeline, each line naming the accounts it came from
-- **Try similar names too**: up to eight variations on the big platforms. Only accounts
-  with something tying them to the person are shown
+- **Look for other usernames**: tries up to 25 more names on the big platforms. First the names
+  the person already uses (on their other accounts, their Linktree, or given by you), then
+  guesses: their name with their number, short forms (Liz for Elizabeth), middle initials, common
+  additions. An account under a name they use is shown when it scores 30 or more. A guess also needs
+  a link, a shared page or the same whole photo; without one it goes in a folded list, **Could be
+  them, less to go on**. A clue you gave counts too, but never outweighs a different name. Each
+  says why its name was tried and which account it was compared with; **Names tried** lists them all. When an
+  account is very likely theirs, up to three accounts it links to are checked too, once, and
+  their names are tried elsewhere only if they prove to be the same person. If Footprint can't
+  tell which accounts are the person's, it asks nobody and says so
 - **Look for podcasts**: asks Apple Podcasts for the username, the names on the accounts above
   and their other usernames, then opens each show's public feed. **Probably their show** needs their name *and* a link
   to one of their accounts or websites. **Mentions them** is somebody else's show that
@@ -428,7 +436,8 @@ only Wikimedia is sent it. None of these is ever needed.
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
 | `casefile.py` | A brand report as numbered facts for an AI, and the check on its answer |
 | `podcasts.py` | Finds podcasts by or about a person or brand, and reads their feeds for proof |
-| `people.py`, `similar.py` | Sorts found accounts by person, with the summary and timeline; tries similar usernames |
+| `people.py` | Sorts found accounts by person, with the summary and timeline |
+| `aliases.py`, `similar.py`, `nicknames.py` | Which other usernames to try, and whose the accounts found are |
 | `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports, a brand's last subdomain list, the Watchlist |
 | `health.py` | The daily self-test |
 | `match.py`, `timezone.py` | The same-person score; the time-zone hint, work or free time, schedulers, quiet stretches |
