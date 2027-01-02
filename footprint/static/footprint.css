@@ -346,3 +346,6 @@ footer.foot { color: var(--faint); font-size: 11px; margin-top: 60px; padding-to
 td.day { white-space: nowrap; }
 #b-answer-form, #b-answer-out { margin-top: 20px; }
 #b-answer-form small { display: block; margin: 6px 0 12px; }
+
+/* published work */
+#w-record:not(:empty) { margin-bottom: 14px; }

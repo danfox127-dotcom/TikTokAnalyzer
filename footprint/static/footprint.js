@@ -376,7 +376,7 @@
     var pivots = new Pivots();
     var tiles = {}, counts = {};
     var total = 0, answered = 0;
-    var profiles = {}, sorted = null, similar = null, podcasts = null;
+    var profiles = {}, sorted = null, similar = null, podcasts = null, published = null;
 
     form.addEventListener('submit', function (e) { e.preventDefault(); start(); });
     if ($('#u').value.trim()) start();
@@ -397,10 +397,10 @@
       pivots.reset();
       $('#hero-name').textContent = '@' + u;
       ['#big', '#more', '#same-grid'].forEach(function (s) { $(s).textContent = ''; });
-      ['#p-summary', '#p-buckets', '#s-tiles', '#s-others', '#s-tried', '#t-rows'].forEach(function (s) { $(s).textContent = ''; });
-      ['#people', '#similar', '#timeline', '#pods', '#o-names', '#s-maybe', '#s-names'].forEach(function (s) { $(s).hidden = true; });
+      ['#p-summary', '#p-buckets', '#s-tiles', '#s-others', '#s-tried', '#t-rows', '#w-record', '#w-tiles', '#w-with'].forEach(function (s) { $(s).textContent = ''; });
+      ['#people', '#similar', '#timeline', '#pods', '#o-names', '#s-maybe', '#s-names', '#works', '#w-people'].forEach(function (s) { $(s).hidden = true; });
       $('#live').hidden = false;
-      profiles = {}; sorted = null; similar = null; podcasts = null;
+      profiles = {}; sorted = null; similar = null; podcasts = null; published = null;
       ['#more-wrap', '#same', '#tz'].forEach(function (s) { $(s).hidden = true; });
       ['unclear', 'not_found', 'cant_exist', 'skipped'].forEach(function (k) {
         var d = $('#d-' + k);
@@ -606,6 +606,55 @@
       $('#o-names .n').textContent = String(others.length);
     }
 
+    function years(j) {
+      return j.start || j.end ? (j.start || '?') + '\u2013' + (j.end || 'now') : '';
+    }
+
+    function onPublished(d) {
+      published = d;
+      $('#w-status').textContent = (d.asked.length ? 'Asked ' + d.asked.join(', ') + '. ' : '')
+        + (d.work.length || d.record || !d.asked.length ? '' : 'Nothing there could be tied to this person. ')
+        + d.notes.map(function (n) { return n + '.'; }).join(' ');
+      var r = d.record;
+      if (r) {
+        var line = function (k, j) {
+          return el('li', {}, [el('span', { class: 'k', text: k }),
+            el('span', { class: 'v', text: [j.what, j.where, years(j)].filter(Boolean).join(' \u00b7 ') })]);
+        };
+        $('#w-record').appendChild(el('p', {}, [el('a', { href: safeHref(r.url), target: '_blank', rel: 'noopener',
+          text: 'ORCID research record' + (r.name ? ': ' + r.name : '') })]));
+        r.why.forEach(function (w) { $('#w-record').appendChild(el('p', { class: 'sub', text: w })); });
+        $('#w-record').appendChild(el('ul', { class: 'reasons' }, r.jobs.map(line.bind(null, 'Work'))
+          .concat(r.studies.map(line.bind(null, 'Studied')))));
+        if (r.papers_total) {
+          $('#w-record').appendChild(el('details', { class: 'drawer' }, [
+            el('summary', {}, ['Papers and other works ', el('span', { class: 'n', text: String(r.papers_total) })]),
+            el('div', { class: 'body' }, [el('ul', { class: 'reasons' }, r.papers.map(function (p) {
+              return el('li', {}, [el('span', { class: 'k', text: p.year || '\u2014' }),
+                p.url ? el('a', { class: 'v', href: safeHref(p.url), target: '_blank', rel: 'noopener', text: p.title })
+                  : el('span', { class: 'v', text: p.title })]);
+            })), r.papers_total > r.papers.length ? el('p', { class: 'sub', text: 'The newest ' + r.papers.length + ' are listed.' }) : null])]));
+        }
+      }
+      d.work.forEach(function (w) {
+        $('#w-tiles').appendChild(el('article', { class: 'tile found' }, [
+          el('div', { class: 'site', text: w.title }),
+          el('div', { class: 'state', text: w.label + (w.at ? ' \u00b7 updated ' + w.at : '') }),
+          el('a', { href: safeHref(w.url), target: '_blank', rel: 'noopener', text: 'Open on ' + w.registry }),
+          w.about ? el('div', { class: 'why', text: w.about }) : null
+        ].concat(w.why.map(function (y) { return el('div', { class: 'why because', text: y }); }))));
+      });
+      d.people.forEach(function (p) {
+        $('#w-with').appendChild(el('li', {}, [el('span', { class: 'k', text: p.name }),
+          el('span', { class: 'v' }, [(p.sure ? '' : 'Probably ') + count(p.count, p.what.replace(/s$/, '')) + ' together, from ' + p.where + ': ']
+            .concat(p.shared.map(function (s, i) {
+              return el('span', {}, [i ? '; ' : '', el('a', { href: safeHref(s.url), target: '_blank', rel: 'noopener', text: s.title })]);
+            })))]));
+      });
+      $('#w-people').hidden = !d.people.length;
+      $('#w-people .n').textContent = String(d.people.length);
+    }
+
     function filename(ext) {
       return 'footprint-' + searched.replace(/[^\w.-]+/g, '_') + '-' + new Date().toISOString().slice(0, 10) + '.' + ext;
     }
@@ -629,13 +678,31 @@
         rows.push(['Podcast: ' + s.label, 'Apple Podcasts', '', s.url, s.title, '', '', '', s.latest || '', s.feed,
           s.why.concat(s.found_in.map(function (e) { return (e.at ? e.at + ' ' : '') + e.title; })).join('; ')]);
       });
+      if (published) {
+        var r = published.record;
+        if (r) {
+          rows.push(['Research record', 'ORCID', r.number, r.url, r.name, '', '', '', '', '', r.why.join('; ')]);
+          r.jobs.concat(r.studies).forEach(function (j) {
+            rows.push(['Research record: ' + (r.jobs.indexOf(j) < 0 ? 'studied' : 'work'), 'ORCID', '', r.url,
+              [j.what, j.where, years(j)].filter(Boolean).join(', '), '', '', '', '', '', '']);
+          });
+          r.papers.forEach(function (p) { rows.push(['Paper', 'ORCID', '', p.url, p.title, '', '', '', p.year, '', '']); });
+        }
+        published.work.forEach(function (w) {
+          rows.push(['Published: ' + w.label, w.registry, '', w.url, w.title, w.about, '', '', w.at || '', '', w.why.join('; ')]);
+        });
+        published.people.forEach(function (p) {
+          rows.push([p.sure ? 'Publishes with them' : 'Probably publishes with them', p.where, '', p.shared[0].url, p.name, '', '', '', '', '',
+            p.count + ' ' + p.what + ' together: ' + p.shared.map(function (s) { return s.title + ' ' + s.url; }).join('; ')]);
+        });
+      }
       save(filename('csv'), 'text/csv', csv(rows));
     });
     $('#x-json').addEventListener('click', function () {
       if (!sorted) return;
       save(filename('json'), 'application/json', JSON.stringify({ username: searched, made: new Date().toISOString(),
         accounts: sorted.accounts.map(function (a) { return Object.assign({}, a, { profile: profiles[a.key] || null }); }),
-        summary: sorted.summary, timeline: sorted.timeline, similar: similar, podcasts: podcasts }, null, 2));
+        summary: sorted.summary, timeline: sorted.timeline, similar: similar, podcasts: podcasts, published: published }, null, 2));
     });
     $('#x-pdf').addEventListener('click', function () { window.print(); });
 
@@ -677,6 +744,7 @@
       var ask = new URLSearchParams({ u: u, scope: scope, nsfw: nsfw,
         similar_names: form.querySelector('input[name=similar]').checked ? 1 : 0,
         podcast_search: form.querySelector('input[name=podcasts]').checked ? 1 : 0,
+        published: form.querySelector('input[name=published]').checked ? 1 : 0,
         name: $('#c-name').value.trim(), place: $('#c-place').value.trim(), other: $('#c-other').value.trim() });
       source = new EventSource('/search/stream?' + ask);
       var on = function (name, fn) { source.addEventListener(name, function (e) { fn(JSON.parse(e.data)); }); };
@@ -715,6 +783,13 @@
         $('#m-phase').textContent = 'Looking for podcasts…';
       });
       on('podcasts', onPodcasts);
+      on('published_start', function () {
+        $('#works').hidden = false;
+        $('#people').hidden = false;
+        $('#w-status').textContent = 'Looking for published work\u2026';
+        $('#m-phase').textContent = 'Looking for published work\u2026';
+      });
+      on('published', onPublished);
       on('done', function (d) { stop('Done — every site answered in ' + d.searched.toFixed(1) + ' s.'); });
       on('failed', function (f) { stop('Something went wrong: ' + f.message); });
       // The stream ends on its own after "done"; anything else is a dropped
