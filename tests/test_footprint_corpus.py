@@ -82,6 +82,12 @@ def test_bluesky_signed_out_visitors_turned_away_means_nothing_is_read():
     assert not c.samples and "asked Bluesky" in c.notes[0]
 
 
+def test_a_facet_that_claims_gigabytes_is_cut_to_the_text():
+    facet = {"index": {"byteStart": 0, "byteEnd": 10**12}, "features": [{"$type": "x#link", "uri": "https://kiln.example/"}]}
+    (c,), _ = read({SKY: {"feed": [sky_post("hello", record={"facets": [facet]})]}}, ORLA)
+    assert list(c.outbound_urls) == ["https://kiln.example/"] and c.texts == [""]
+
+
 def test_reposting_somebody_who_asked_that_changes_nothing():
     theirs = sky_post("hers", 2, reason={"$type": "x#reasonRepost"}, author={"labels": [{"val": "!no-unauthenticated"}]})
     (c,), _ = read({SKY: {"feed": [sky_post("mine"), theirs]}}, ORLA)
@@ -197,6 +203,15 @@ def test_a_shared_blog_gives_only_their_own_posts():
     assert not c.samples, "nothing says whose posts are whose"
 
 
+def test_a_colleagues_feed_isnt_theirs():
+    answers = {"https://orla.example/": PAGE, "https://orla.example/feed.xml": rss(("Finn Marsh", "<p>His</p>"))}
+    (c,), _ = read(answers, website="https://orla.example/", names=["orla byrne"])
+    assert not c.samples and "other people" in c.notes[0]
+    answers["https://orla.example/feed.xml"] = rss(("admin", "<p>Hers</p>"))
+    (c,), _ = read(answers, website="https://orla.example/", names=["orla byrne"])
+    assert c.texts == ["Hers"]
+
+
 def test_youtube_descriptions():
     feed = ("<feed><entry><link rel='alternate' href='https://www.youtube.com/watch?v=1'/><published>2027-01-01T10:00:00Z"
             "</published><media:description>We fire a pot. https://kiln.example/v</media:description></entry></feed>")
@@ -264,7 +279,7 @@ def test_private_addresses_are_refused():
 def test_hostile_markup_is_quick():
     import time
     began = time.perf_counter()
-    for junk in ("<" * 200_000, "<item" * 40_000, "<!--" * 50_000, "[" * 200_000, "![](" * 50_000, "<a " * 70_000):
+    for junk in ("<" * 200_000, "<item" * 40_000, "<!--" * 50_000, "[" * 200_000, "![](" * 50_000, "![](" + "a" * 200_000, "[](" + " " * 200_000, "<a " * 70_000):
         corpus._from_html(junk), corpus._from_markdown(junk), corpus._entries(junk)
     assert time.perf_counter() - began < 5
 

@@ -3,13 +3,20 @@
     python -m tests.eval_footprint_depth            # the half for tuning
     python -m tests.eval_footprint_depth --final    # the held-out half: what the gate goes by
 
-Neither signal may add points in ``footprint/match.py`` until it passes here:
+**Writing style** is a lead to check by eye, and never adds points. It may be shown once it passes:
 
-- **precision** of 0.90 or more: of the pairs it gives points to, how many are one person;
-- **no false joins**: added to today's score, it never takes two strangers to *very likely*;
-- **a lift**: it takes some real pairs to *very likely* that today's score leaves below. That
-  is measured on accounts with their links, proofs and bios taken away, because those are the
-  accounts the signal is for.
+- **precision** of 0.90 or more: of the pairs it points out, how many are one person;
+- at least 5 leads, or the precision says nothing;
+- at most 1% of all the strangers there are get pointed out.
+
+It finds few of the real pairs, by design; ``found`` says how many. On the tuning half the normal it
+compares with is learned without the two people being compared. The held-out half meets
+``~/.footprint/style-norms.json``, which was learned from the tuning half alone.
+
+**Shared links** would add points in ``footprint/match.py``, so more is asked of them: the same
+precision over at least 20 pairs, **no false joins** (they never take two strangers to *very
+likely*), and a **lift**: some real pairs reach *very likely* that today's score leaves below,
+among accounts with their links, proofs and bios taken away.
 
 The writing is real, so it isn't here. ``scripts/footprint_eval/depth.py`` collects it into
 ``~/.footprint/eval/depth.json`` on this computer; this file only reads that, offline.
@@ -34,6 +41,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
@@ -42,6 +50,8 @@ from tests.eval_footprint_benchmark import metrics
 
 GATE = 0.90
 MIN_PAIRS = 20              # firings or real pairs; fewer say too little either way
+MIN_LEADS = 5
+FLAGGED = 0.01              # of all the strangers
 STRANGERS = 2               # for each real pair
 WEBSITE = "website"         # a blog. Not an account match.py scores, so it has no base score
 
@@ -88,9 +98,23 @@ def without_copies(a: list[str], b: list[str]) -> tuple[list[str], list[str]]:
     return clean(a), clean(b)
 
 
-def style(a: Account, b: Account) -> stylometry.StylometryResult:
+@lru_cache(maxsize=None)
+def _habits(texts: tuple[str, ...], site: str) -> stylometry.StyleProfile:
+    return stylometry.extract_profile(texts, site)
+
+
+def style(a: Account, b: Account, norms: Optional[stylometry.Norms] = None) -> stylometry.StylometryResult:
     one, two = without_copies(a.texts, b.texts)
-    return stylometry.compare(stylometry.extract_profile(one), stylometry.extract_profile(two))
+    return stylometry.compare(_habits(tuple(one), a.site), _habits(tuple(two), b.site), norms)
+
+
+def normal_without(accounts: list[Account]) -> Callable[[Account, Account], stylometry.Norms]:
+    """What is normal among these accounts, leaving out the two people being compared."""
+    @lru_cache(maxsize=None)
+    def norms(people: frozenset) -> stylometry.Norms:
+        return stylometry.learn(_habits(tuple(a.texts), a.site) for a in accounts
+                                if enough(a) and a.person not in people)
+    return lambda a, b: norms(frozenset((a.person, b.person)))
 
 
 #: Sites that everybody links to. Two people citing one of these have nothing in common.
@@ -131,12 +155,6 @@ def link_points(a: Account, b: Account) -> int:
     return 10 if shared >= 3 else 5 if shared == 2 else 0
 
 
-SIGNALS: dict[str, Callable[[Account, Account], int]] = {
-    "writing style": lambda a, b: style(a, b).points,
-    "shared links": link_points,
-}
-
-
 # ------------------------------------------------------------------- the pairs --
 
 def _topics(accounts: list[Account]) -> dict[str, dict[str, float]]:
@@ -150,7 +168,7 @@ def _topics(accounts: list[Account]) -> dict[str, dict[str, float]]:
 
 
 def enough(a: Account) -> bool:
-    return stylometry.extract_profile(a.texts).enough_text
+    return _habits(tuple(a.texts), a.site).enough_text
 
 
 def pairs(accounts: list[Account], base: dict) -> tuple[list[Case], list[Case]]:
@@ -215,6 +233,21 @@ def judge(cases: list[Case], every: list[Case], signal: Callable[[Account, Accou
     return out | dict(passed=not why, why=why)
 
 
+def judge_leads(cases: list[Case], every: list[Case], lead: Callable[[Account, Account], bool]) -> dict:
+    """Is a lead right often enough to be worth showing?"""
+    fired = metrics((c.same, lead(c.a, c.b)) for c in cases)
+    given, flagged = fired["right"] + fired["wrongly_joined"], sum(lead(c.a, c.b) for c in every)
+    why = []
+    if given < MIN_LEADS:
+        why.append(f"only {given} leads; it takes {MIN_LEADS} to tell")
+    if fired["precision"] < GATE:
+        why.append(f"precision {fired['precision']:.2f} is under {GATE:.2f}")
+    if flagged > FLAGGED * len(every):
+        why.append(f"{flagged} of all {len(every)} strangers pointed out")
+    return dict(leads=given, precision=fired["precision"], found=fired["recall"], right=fired["right"],
+                strangers_flagged=flagged, all_strangers=len(every), passed=not why, why=why)
+
+
 def ranking(cases: Iterable[Case], value: Callable[[Case], float]) -> float:
     """How often a real pair outranks a stranger: 0.5 is a coin toss, 1 is perfect."""
     cases = list(cases)
@@ -225,14 +258,18 @@ def ranking(cases: Iterable[Case], value: Callable[[Case], float]) -> float:
 
 def run(data: dict, final: bool) -> dict:
     accounts, base = load(data)
-    cases, every = pairs([a for a in accounts if a.held_out == final], base)
-    signals = SIGNALS | {"both together": lambda a, b: sum(s(a, b) for s in SIGNALS.values())}
+    mine = [a for a in accounts if a.held_out == final]
+    cases, every = pairs(mine, base)
+    norms = (lambda a, b: None) if final else normal_without(mine)   # None: the saved ones
     kinds = Counter(" + ".join(sorted((c.a.site, c.b.site))) for c in cases if c.same)
+    styles = {id(c): style(c.a, c.b, norms(c.a, c.b)) for c in cases + every}
+    leads = {frozenset((c.a.id, c.b.id)): styles[id(c)].lead for c in cases + every}
     return dict(people=len({c.a.person for c in cases if c.same}), real=sum(c.same for c in cases),
                 strangers=sum(not c.same for c in cases), kinds=dict(kinds),
-                ranking={"writing style": ranking(cases, lambda c: style(c.a, c.b).score),
+                ranking={"writing style": ranking(cases, lambda c: styles[id(c)].score),
                          "shared links": ranking(cases, lambda c: len(places(c.a, c.b)))},
-                signals={name: judge(cases, every, s) for name, s in signals.items()})
+                style=judge_leads(cases, every, lambda a, b: leads[frozenset((a.id, b.id))]),
+                links=judge(cases, every, link_points))
 
 
 def main() -> None:
@@ -241,16 +278,15 @@ def main() -> None:
     args = ap.parse_args()
     if not saved().exists():
         sys.exit("Nothing collected yet. Run:  python -m scripts.footprint_eval.depth collect")
+    if args.final and not stylometry.saved_norms():
+        sys.exit("First:  python -m scripts.footprint_eval.depth norms")
     result = run(json.loads(saved().read_text(encoding="utf-8")), args.final)
     print("held-out half" if args.final else "tuning half", {k: result[k] for k in ("people", "real", "strangers", "kinds")})
-    for name, r in result["signals"].items():
+    for name, key in (("writing style", "style"), ("shared links", "links")):
+        r = result[key]
         print(f"\n{name}: {'PASS' if r['passed'] else 'NOT MET: ' + '; '.join(r['why'])}")
-        if name in result["ranking"]:
-            print(f"  ranks a real pair above a hard stranger {result['ranking'][name]:.0%} of the time (chance: 50%)")
-        print("  given points:", r["fired"])
-        print(f"  all strangers given points: {r['strangers_given_points']} of {r['all_strangers']}")
-        print(f"  false joins: {r['false_joins']}; real pairs without links or bios, before and after, "
-              f"of {r['scored']}: {r['lift']}")
+        print(f"  ranks a real pair above a hard stranger {result['ranking'][name]:.0%} of the time (chance: 50%)")
+        print("  ", {k: v for k, v in r.items() if k not in ("passed", "why")})
     if args.final:
         log = saved().with_name("depth_final_runs.txt")
         with log.open("a", encoding="utf-8") as f:

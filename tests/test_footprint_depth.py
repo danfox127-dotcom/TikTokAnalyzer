@@ -82,6 +82,23 @@ def test_points_never_pass_for_proof():
     assert judge.with_points(match.CONFIRMED, 10) == match.CONFIRMED
 
 
+def test_leads_have_to_be_right_rare_and_more_than_a_few():
+    cases, every = judge.pairs(*people(24))
+    assert judge.judge_leads(cases, every, lambda a, b: a.person == b.person)["passed"]
+    assert not judge.judge_leads(cases, every, lambda a, b: a.person == b.person == "p1")["passed"], "one lead"
+    assert not judge.judge_leads(cases, every, lambda a, b: True)["passed"]
+
+
+def test_the_tuning_normal_leaves_out_both_people(monkeypatch):
+    seen = []
+    monkeypatch.setattr(judge.stylometry, "learn", lambda profiles: seen.append(len(list(profiles))))
+    accounts, _ = people(6)
+    norms = judge.normal_without(accounts)
+    norms(accounts[0], accounts[3])
+    norms(accounts[3], accounts[0])
+    assert seen == [8]
+
+
 def test_ranking():
     cases = [judge.Case(same, None, None, (score, 0)) for same, score in ((True, 9), (True, 5), (False, 5), (False, 1))]
     assert judge.ranking(cases, lambda c: c.base[0]) == 0.875
@@ -106,4 +123,4 @@ def test_match_doesnt_use_the_new_signals_yet():
     """They go in when the judge passes them on real accounts, and not before."""
     source = Path(match.__file__).read_text(encoding="utf-8")
     assert "stylometry" not in source and "corpus" not in source
-    assert stylometry.MAX_POINTS <= 10
+    assert not hasattr(stylometry.StylometryResult(True, 1, 1), "points"), "style is a lead, not points"

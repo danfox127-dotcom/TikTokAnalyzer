@@ -212,8 +212,8 @@ def _from_markdown(text: Any) -> tuple[str, list[str]]:
             fenced = not fenced
         elif not fenced and not bare.startswith((">", "|", "- [ ]", "- [x]")) and not line.startswith(("    ", "\t")):
             lines.append(re.sub(r"^#+\s*", "", line))
-    text = re.sub(r"<!--.*?-->", " ", "\n".join(lines), flags=re.S)
-    text = re.sub(r"!\[[^\[\]]*\]\([^()\s]*[^()]*\)", " ", text)
+    text = re.sub(r"<!--.*?(?:-->|$)", " ", "\n".join(lines), flags=re.S)
+    text = re.sub(r"!\[[^\[\]]*\]\([^()]*\)", " ", text)
     links = _urls(text)
     text = re.sub(r"`[^`\n]*`", " ", text)
     text = re.sub(r"\[([^\[\]]*)\]\([^()]*\)", r"\1", text)
@@ -260,9 +260,12 @@ def _entries(feed: str) -> list[dict]:
 
 def _theirs(entries: list[dict], names: Iterable[str]) -> tuple[list[dict], Optional[str]]:
     """The entries one person wrote. A feed with several authors needs a name to go by."""
-    if len({match.fold(e["author"]) for e in entries if e["author"]}) < 2:
-        return entries, None
+    authors = {match.fold(e["author"]) for e in entries if e["author"]}
     known = {match.fold(n) for n in names if n}
+    if not authors:
+        return entries, "The feed doesn't say who wrote each post" if entries else None
+    if len(authors) == 1 and (not known or authors & known or " " not in min(authors)):
+        return entries, None    # one author: them, or a signature like "admin"
     mine = [e for e in entries if match.fold(e["author"]) in known]
     return mine, f"{len(entries) - len(mine)} posts by other people on a shared blog were left out"
 
@@ -290,13 +293,13 @@ class _Refused(Exception):
 class Harvester:
     """One search's reading. Make a new one for each: its limits count from zero."""
 
-    def __init__(self, web: httpx.AsyncClient) -> None:
+    def __init__(self, web: httpx.AsyncClient, closed: Optional[dict[str, str]] = None) -> None:
         """``web`` comes from :func:`footprint.pagefetch.client`, because people's own
-        sites and servers are among the addresses."""
+        sites and servers are among the addresses. ``closed`` lets several share what has refused."""
         self.web = web
         self._gates: dict[str, asyncio.Semaphore] = defaultdict(lambda: asyncio.Semaphore(AT_ONCE))
         self._asked: dict[str, int] = defaultdict(int)
-        self._closed: dict[str, str] = {}   # sites that refused, and how they put it
+        self._closed: dict[str, str] = {} if closed is None else closed   # sites that refused, and how they put it
 
     async def _get(self, url: str, kinds: tuple[str, ...], **params) -> pagefetch.Page:
         if params:
@@ -309,7 +312,7 @@ class Harvester:
                 raise _Refused(f"{host}: the limit for one search was reached")
             self._asked[host] += 1
             page = await pagefetch.get(url, self.web, kinds, agent=HONEST_AGENT)
-            if page.error and "refused" in page.error:
+            if page.error and ("refused" in page.error or "bot check" in page.error):
                 self._closed[host] = f"{host}: {page.error[0].lower() + page.error[1:]}"
                 raise _Refused(self._closed[host])
         return page
@@ -348,7 +351,9 @@ class Harvester:
             record, handle = _dict(post.get("record")), author.get("handle") or actor
             raw, urls, named = str(record.get("text") or "").encode(), [], []
             for facet in sorted(_dicts(record, "facets"), key=lambda f: -_at(f, "byteStart")):
-                start, end = _at(facet, "byteStart"), _at(facet, "byteEnd")
+                start, end = (min(_at(facet, k), len(raw)) for k in ("byteStart", "byteEnd"))
+                if end <= start:
+                    continue
                 for feature in _dicts(facet, "features"):
                     what = str(feature.get("$type"))
                     if what.endswith("#link"):

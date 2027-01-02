@@ -415,15 +415,18 @@ the answer key. What is collected stays in `~/.footprint/eval`.
 
 `corpus.py` can read what an account has posted lately on Bluesky, Mastodon, Hacker News, GitHub, YouTube, a blog, and
 Reddit when it answers. It signs in nowhere, and keeps it all in memory. Searches don't use it yet. It is there to try two
-ideas: do two accounts write alike (`stylometry.py`), and do they link to the same little-known places?
+ideas on real writing, and no search shows either yet:
 
-Neither adds a point to the score until it passes a test on real writing: 90% of the pairs it speaks up for are right,
-it never joins two strangers, and it finds people today's score misses. **So far neither has passed.**
+- **Do two accounts write alike?** (`stylometry.py`) It compares glue words and punctuation with what is usual on each
+  platform. It only ever gives a lead to check by eye, never points, and at least 90% of its leads have to be right.
+- **Do they link to the same little-known places?** This would add points, so it must also never join two strangers, and
+  must find people today's score misses. It hasn't passed.
 
 ```bash
 python -m scripts.footprint_eval.depth collect    # real public writing, once: about 15 minutes
 python -m tests.eval_footprint_depth              # the half for tuning
 python -m tests.eval_footprint_depth --final      # the held-out half: once, at the end
+python -m scripts.footprint_eval.depth norms      # what is usual, from the tuning half, for stylometry.py
 python -m scripts.footprint_eval.depth delete     # throw the writing away
 ```
 

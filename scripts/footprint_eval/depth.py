@@ -1,7 +1,8 @@
 """Collect real public writing for ``tests/eval_footprint_depth.py`` to judge with.
 
     python -m scripts.footprint_eval.depth collect    # once: about 15 minutes
-    python -m scripts.footprint_eval.depth delete     # throw it all away
+    python -m scripts.footprint_eval.depth norms      # write ~/.footprint/style-norms.json from the tuning half
+    python -m scripts.footprint_eval.depth delete     # throw the writing away (totals from held-out runs stay)
 
 People are found by following links, so nobody picks them: whoever commented on Hacker News'
 front page lately, and names a personal site in their profile. Their other account counts as
@@ -21,8 +22,10 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import os
 import random
 import sys
+from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -32,7 +35,7 @@ from footprint import corpus, match, pagefetch, pivot, profile, store, stylometr
 from footprint.brand import _LinkReader
 from footprint.manifest import HONEST_AGENT
 from footprint.profile import Profile
-from tests.eval_footprint_depth import EVERYBODY, WEBSITE, saved
+from tests.eval_footprint_depth import EVERYBODY, WEBSITE, _habits, enough, load, place, saved
 
 HN = "https://hacker-news.firebaseio.com/v0"
 STORIES, COMMENTS = 350, 40     # stories, and comments of each, to find people in
@@ -71,18 +74,27 @@ class Collector:
     def __init__(self, web: httpx.AsyncClient) -> None:
         self.web, self.gate, self.github = web, asyncio.Semaphore(16), asyncio.Lock()
         self.github_people = 0
+        self.closed: dict[str, str] = {}    # sites that refused: nobody is asked there again
+
+    async def read(self, url: str, kinds: tuple[str, ...] = ("html",)) -> pagefetch.Page:
+        host = urlsplit(url).hostname or ""
+        async with self.gate:
+            if host in self.closed:
+                return pagefetch.Page(url, error=self.closed[host])
+            page = await pagefetch.get(url, self.web, kinds, agent=HONEST_AGENT)
+        if page.error and "refused" in page.error:
+            self.closed[host] = page.error
+        return page
 
     async def json(self, url: str):
-        async with self.gate:
-            page = await pagefetch.get(url, self.web, ("json",), agent=HONEST_AGENT)
+        page = await self.read(url, ("json",))
         try:
             return None if page.error else json.loads(page.text)
         except ValueError:
             return None
 
     async def page(self, url: str) -> Optional[tuple[str, _LinkReader, str]]:
-        async with self.gate:
-            page = await pagefetch.get(url, self.web, agent=HONEST_AGENT)
+        page = await self.read(url)
         if page.error:
             return None
         reader = _LinkReader()
@@ -152,7 +164,7 @@ class Collector:
         return None
 
     async def writing(self, who: dict) -> list[tuple[Optional[Profile], str, corpus.AccountCorpus]]:
-        reader = corpus.Harvester(self.web)
+        reader = corpus.Harvester(self.web, self.closed)
         out = [(None, WEBSITE, await reader.website(who["address"], who["names"]))]
         for p in who["accounts"]:
             if p.site == "github.com":
@@ -206,6 +218,8 @@ async def collect() -> dict:
                 host = match.link_host(u)
                 if not (parents(host) & own or parts & handles or host.split(".")[0] in handles):
                     links.append(u)
+            # Only what the judge needs: a whole address can name the person.
+            links = sorted({f"https://{x}" for u in links if (x := place(u))})
             a = dict(person=f"p{n:03}", site=site, texts=c.texts, links=links, held_out=held_out(who["site"]),
                      id=f"p{n:03}/{site}")
             accounts.append(a)
@@ -221,20 +235,35 @@ async def collect() -> dict:
     return dict(collected_at=store.now_iso(), accounts=accounts, base=base)
 
 
+def norms(data: dict) -> dict:
+    """What style is compared with: averages from the tuning half, of glue words and punctuation."""
+    accounts = [a for a in load(data)[0] if not a.held_out and enough(a)]
+    return dataclasses.asdict(stylometry.learn(_habits(tuple(a.texts), a.site) for a in accounts))
+
+
+def write(path: Path, data: dict) -> None:
+    """For the owner's eyes only, from the first byte."""
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Collect public writing to judge Footprint's new signals with.")
-    ap.add_argument("step", choices=("collect", "delete"))
+    ap.add_argument("step", choices=("collect", "norms", "delete"))
     step = ap.parse_args().step
     if step == "delete":
         saved().unlink(missing_ok=True)
         print(f"{saved()} is gone.")
         return
+    if step == "norms":
+        write(stylometry.norms_file(), norms(json.loads(saved().read_text(encoding="utf-8"))))
+        print(f"Wrote {stylometry.norms_file()}")
+        return
     if saved().exists():
         sys.exit(f"{saved()} is already there. Collecting again would change the test; delete it first.")
     saved().parent.mkdir(parents=True, exist_ok=True)
     data = asyncio.run(collect())
-    saved().write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    saved().chmod(0o600)
+    write(saved(), data)
     print(f"{len({a['person'] for a in data['accounts']})} people, {len(data['accounts'])} accounts, in {saved()}")
 
 

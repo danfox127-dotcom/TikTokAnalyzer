@@ -1,51 +1,69 @@
-"""Zero-dependency forensic stylometry for comparing two accounts' public writing.
+"""Do two accounts write alike? A lead to check by eye, never points.
 
-You cannot fingerprint a 12-word bio, so this module refuses to score accounts
-until both have at least :data:`MIN_WORDS` words of public writing (posts,
-comments, commit messages, RSS entries). Above that floor, it combines three
-independent, interpretable signals:
+This is Burrows' Delta, the usual way to ask who wrote something, kept to habits that have
+nothing to do with the subject:
 
-1. **Function-word profile** (~100 high-frequency English glue words such as
-   *however*, *though*, *actually*, *just*) — unconscious habits that persist
-   even when someone writes about different topics.
-2. **Character 3-gram profile** (top 150 trigrams) — captures punctuation,
-   contractions, and morphological habits.
-3. **Mechanical & orthographic habits** — em-dash vs. double-hyphen, ellipsis,
-   sentence length, exclamation/question/parenthetical rates, contraction rate,
-   and US vs. UK spelling balance.
+- **glue words**: how often somebody writes *the*, *though*, *just*, *I*;
+- **punctuation**: commas, dashes, brackets, ellipses, sentences that start in lower case.
 
-Stylometry is strictly a **supporting signal** (0–10 points, never a standalone
-"Confirmed" match) and is intended to be tuned against an outside judge before
-being wired into :mod:`footprint.match`.
+Everybody's English is mostly alike, so raw rates say little. What counts is how far each
+rate is from normal **for that platform** (a commit message isn't a blog post), measured in
+standard deviations. Two accounts that leave the normal in the same direction on the same
+habits score high: 1 is the same habits, 0 is no relation, below 0 is opposite habits.
+
+The normal is averages over a few dozen strangers' public writing, of glue words and punctuation
+only. It was measured on real people, so it isn't in this public repo: ``python -m
+scripts.footprint_eval.depth norms`` writes it to ``~/.footprint/style-norms.json``. Without that
+file there are simply no leads. ``python -m tests.eval_footprint_depth`` judges the result.
+
+**What a lead means.** Most people's two accounts don't reach :data:`LEAD_AT`, so no lead says
+nothing either way. A lead isn't proof, and adds nothing in :mod:`footprint.match`. It needs
+:data:`MIN_WORDS` words of English on both sides, and it is withheld when one side spells the
+British way and the other the American.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Iterable
+from statistics import mean, pstdev
+from pathlib import Path
+from typing import Iterable, Optional
+
+from . import manifest
+from .profile import MASTODON
 
 MIN_WORDS = 500
-FULL_CONFIDENCE_WORDS = 1500
-MAX_POINTS = 10
+LEAD_AT = 0.39              # set on the half of the accounts kept for tuning
+LEAD = "Strong style match — worth checking"
+CLIP = 3.0                  # one odd habit can't decide it alone
+PULL = 3                    # a platform with few examples leans on the overall normal
 
-# ~100 high-frequency English function words (topic-agnostic stylometric core).
-FUNCTION_WORDS: tuple[str, ...] = (
-    "the", "of", "and", "to", "a", "in", "that", "is", "it", "for",
-    "on", "with", "as", "was", "be", "at", "by", "this", "from", "or",
-    "are", "but", "not", "an", "have", "they", "which", "one", "you", "all",
-    "we", "can", "her", "has", "there", "been", "if", "more", "when", "will",
-    "would", "who", "so", "no", "out", "up", "into", "about", "than", "its",
-    "only", "just", "also", "very", "even", "much", "then", "now", "like", "how",
-    "what", "where", "why", "because", "while", "though", "although", "however",
-    "still", "yet", "already", "actually", "really", "pretty", "quite", "rather",
-    "maybe", "perhaps", "probably", "always", "never", "often", "sometimes",
-    "here", "both", "each", "either", "neither", "whether", "since", "until",
-    "unless", "without", "within", "between", "through", "during", "before",
-    "after", "above", "below",
-)
+FUNCTION_WORDS: tuple[str, ...] = tuple("""
+the of and to a in that is it for on with as was be at by this from or are but not an have they which one you all
+we can her has there been if more when will would who so no out up into about than its only just also very even much
+then now like how what where why because while though although however still yet already actually really pretty quite
+rather maybe perhaps probably always never often sometimes here both each either neither whether since until unless
+without within between through during before after above below
+i me my he she him his them their your our us do does did were being some any most other such same own too over again
+once few should could may might must am don't i'm it's that's can't i've you're doesn't isn't didn't
+""".split())
+_GLUE = frozenset(FUNCTION_WORDS)
+
+#: Platforms that are written on alike, so a normal never describes just a couple of people.
+GROUPS = {"news.ycombinator.com": "forum", "reddit.com": "forum", "github.com": "code", "gitlab.com": "code",
+          "bsky.app": "social", "website": "article", "substack.com": "article", "medium.com": "article",
+          "wordpress.com": "article", "blogspot.com": "article", "tumblr.com": "article", "dev.to": "article"}
+
+
+def group(site: str) -> str:
+    """``forum``, ``code``, ``article`` or ``social``; empty when it's none of them, and then
+    everybody's normal is used. A blog or personal site goes by ``website``."""
+    return "social" if site in MASTODON else GROUPS.get(site, "")
+
 
 # Common US vs. UK spelling pairs (us, uk).
 _US_UK_PAIRS: tuple[tuple[str, str], ...] = (
@@ -71,20 +89,23 @@ _UK_WORDS = frozenset(uk for _, uk in _US_UK_PAIRS)
 _URL_RE = re.compile(r"https?://\S+", re.I)
 _CODE_BLOCK_RE = re.compile(r"```.*?```", re.S)
 _WORD_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
-_SENTENCE_SPLIT_RE = re.compile(r"[.!?]+(?:\s+|$)")
-_CONTRACTION_RE = re.compile(r"\b[a-z]+(?:'(?:t|s|m|re|ve|ll|d))\b", re.I)
+_QUOTES = str.maketrans("’‘“”", "''\"\"")
+
+_MARKS = tuple(".,;:!?()\"'-—–…/&*")
+_HABITS = {"...": re.compile(r"\.\.\."), " -- ": re.compile(r" -- "), " - ": re.compile(r" - "),
+           "lower-case start": re.compile(r"[.!?] [a-z]"), "small i": re.compile(r"\bi\b")}
 
 
 @dataclass(frozen=True)
 class StyleProfile:
-    """Compact stylometric fingerprint of one account's public writing."""
+    """One account's habits: how often each turns up, as the square root of its rate per word."""
 
     word_count: int
-    function_vec: dict[str, float]
-    trigram_vec: dict[str, float]
-    mechanics: dict[str, float]
-    us_hits: int
-    uk_hits: int
+    words: dict[str, float] = field(default_factory=dict, repr=False)
+    marks: dict[str, float] = field(default_factory=dict, repr=False)
+    us_hits: int = 0
+    uk_hits: int = 0
+    group: str = ""
 
     @property
     def enough_text(self) -> bool:
@@ -96,166 +117,121 @@ class StyleProfile:
         total = self.us_hits + self.uk_hits
         if total < 3:
             return "mixed"
-        if self.us_hits / total >= 0.8:
-            return "us"
-        if self.uk_hits / total >= 0.8:
-            return "uk"
-        return "mixed"
+        return "us" if self.us_hits / total >= 0.8 else "uk" if self.uk_hits / total >= 0.8 else "mixed"
+
+
+@dataclass(frozen=True)
+class Norms:
+    """What is usual: each habit's average for each group ("" is everybody) and its spread."""
+
+    means: dict[str, dict[str, float]]
+    spread: dict[str, float]
 
 
 @dataclass(frozen=True)
 class StylometryResult:
-    """Comparison between two :class:`StyleProfile` fingerprints."""
-
     enough_text: bool
     words_a: int
     words_b: int
-    score: float = 0.0
-    function_sim: float = 0.0
-    trigram_sim: float = 0.0
-    mechanics_sim: float = 0.0
-    points: int = 0
+    score: float = 0.0            # -1 to 1
+    words_sim: float = 0.0
+    marks_sim: float = 0.0
+    lead: bool = False
     reasons: list[str] = field(default_factory=list)
     contradictions: list[str] = field(default_factory=list)
 
 
 def _clean_text(texts: Iterable[str]) -> str:
-    """Strip fenced code blocks and URLs so style reflects prose, not boilerplate."""
-    parts = []
-    for t in texts:
-        if not t:
-            continue
-        cleaned = _CODE_BLOCK_RE.sub(" ", t)
-        cleaned = _URL_RE.sub(" ", cleaned)
-        parts.append(cleaned.strip())
-    return "\n".join(p for p in parts if p)
+    """Without code blocks and addresses, which aren't prose."""
+    return "\n".join(p for t in texts if t and (p := _URL_RE.sub(" ", _CODE_BLOCK_RE.sub(" ", t)).strip()))
+
+
+def extract_profile(texts: Iterable[str], site: str = "") -> StyleProfile:
+    """The habits in some writing. ``site`` is where it was written."""
+    raw = " ".join(_clean_text(texts).translate(_QUOTES).split())
+    found = _WORD_RE.findall(raw.lower())
+    n = len(found)
+    if not n:
+        return StyleProfile(0, group=group(site))
+    counts, chars = Counter(found), Counter(raw)
+    marks = {m: chars[m] for m in _MARKS} | {name: len(p.findall(raw)) for name, p in _HABITS.items()}
+    return StyleProfile(
+        n, {w: math.sqrt(counts[w] / n) for w in FUNCTION_WORDS if counts[w]},
+        {m: math.sqrt(c / n) for m, c in marks.items() if c},
+        sum(counts[w] for w in _US_WORDS), sum(counts[w] for w in _UK_WORDS), group(site))
+
+
+def learn(profiles: Iterable[StyleProfile]) -> Norms:
+    """What is normal among these accounts."""
+    profiles = list(profiles)
+    rows = [(p.group, p.words | p.marks) for p in profiles]
+    means: dict[str, dict[str, float]] = {g: {} for g in {""} | {g for g, _ in rows}}
+    spread = {}
+    for habit in (*FUNCTION_WORDS, *_MARKS, *_HABITS):
+        values = [(g, r.get(habit, 0.0)) for g, r in rows]
+        if sum(v > 0 for _, v in values) < max(5, len(rows) // 5):
+            continue    # too rare to know what is normal
+        everybody = mean(v for _, v in values)
+        for g in means:
+            own = [v for h, v in values if h == g] if g else []
+            means[g][habit] = (sum(own) + PULL * everybody) / (len(own) + PULL)
+        spread[habit] = pstdev(v - means[g][habit] for g, v in values)
+    for kind in (FUNCTION_WORDS, (*_MARKS, *_HABITS)):
+        kept = [h for h in kind if h in spread]
+        floor = 0.25 * mean(spread[h] for h in kept) if kept else 0.0
+        spread |= {h: spread[h] + floor for h in kept}
+    return Norms(means, {h: s for h, s in spread.items() if s > 0})
+
+
+def norms_file() -> Path:
+    return manifest.home() / "style-norms.json"
+
+
+def saved_norms() -> Optional[Norms]:
+    try:
+        data = json.loads(norms_file().read_text(encoding="utf-8"))
+        return Norms(data["means"], data["spread"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _unusual(habits: dict[str, float], kind: Iterable[str], where: str, norms: Norms) -> dict[str, float]:
+    """How far each habit is from normal there, in standard deviations."""
+    usual = norms.means.get(where) or norms.means[""]
+    return {h: max(-CLIP, min(CLIP, (habits.get(h, 0.0) - usual[h]) / norms.spread[h]))
+            for h in kind if h in norms.spread}
 
 
 def _cosine(a: dict[str, float], b: dict[str, float]) -> float:
-    if not a or not b:
-        return 0.0
-    dot = sum(val * b.get(k, 0.0) for k, val in a.items())
-    norm_a = math.sqrt(sum(v * v for v in a.values()))
-    norm_b = math.sqrt(sum(v * v for v in b.values()))
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 0.0
-    return max(0.0, min(1.0, dot / (norm_a * norm_b)))
+    size = math.sqrt(sum(v * v for v in a.values())) * math.sqrt(sum(v * v for v in b.values()))
+    return sum(v * b.get(k, 0.0) for k, v in a.items()) / size if size else 0.0
 
 
-def extract_profile(texts: Iterable[str]) -> StyleProfile:
-    """Build a :class:`StyleProfile` from an iterable of public text samples."""
-    raw = _clean_text(texts)
-    lower = raw.lower()
-    words = _WORD_RE.findall(lower)
-    n_words = len(words)
-
-    if n_words == 0:
-        return StyleProfile(0, {}, {}, {}, 0, 0)
-
-    counts = Counter(words)
-    scale = 1000.0 / n_words
-    function_vec = {w: counts[w] * scale for w in FUNCTION_WORDS if counts[w]}
-
-    # Character 3-grams over whitespace-normalized lowercase text (top 150).
-    compact = re.sub(r"\s+", " ", lower).strip()
-    tri_counts = Counter(compact[i:i + 3] for i in range(max(0, len(compact) - 2)))
-    top_tri = tri_counts.most_common(150)
-    tri_total = sum(c for _, c in top_tri) or 1
-    trigram_vec = {k: c / tri_total for k, c in top_tri}
-
-    # Mechanical & orthographic features (per 1,000 words, bounded to [0, 1]).
-    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(raw) if len(_WORD_RE.findall(s.lower())) >= 2]
-    avg_sent = (sum(len(_WORD_RE.findall(s.lower())) for s in sentences) / len(sentences)) if sentences else 15.0
-    em_dash = (raw.count("—") + raw.count(" -- ")) * scale
-    ellipsis = (raw.count("...") + raw.count("…")) * scale
-    exclam = raw.count("!") * scale
-    quest = raw.count("?") * scale
-    parens = raw.count("(") * scale
-    contractions = len(_CONTRACTION_RE.findall(lower)) * scale
-    semicolons = raw.count(";") * scale
-
-    mechanics = {
-        "avg_sentence": min(1.0, avg_sent / 35.0),
-        "em_dash": min(1.0, em_dash / 20.0),
-        "ellipsis": min(1.0, ellipsis / 15.0),
-        "exclam": min(1.0, exclam / 25.0),
-        "quest": min(1.0, quest / 25.0),
-        "parens": min(1.0, parens / 20.0),
-        "contractions": min(1.0, contractions / 45.0),
-        "semicolons": min(1.0, semicolons / 10.0),
-    }
-
-    us_hits = sum(counts[w] for w in _US_WORDS)
-    uk_hits = sum(counts[w] for w in _UK_WORDS)
-
-    return StyleProfile(
-        word_count=n_words,
-        function_vec=function_vec,
-        trigram_vec=trigram_vec,
-        mechanics=mechanics,
-        us_hits=us_hits,
-        uk_hits=uk_hits,
-    )
+def _said(a: dict[str, float], b: dict[str, float]) -> str:
+    """The habits that did most to make the two alike, in words."""
+    best = sorted((h for h in a if a[h] * b[h] > 0 and min(abs(a[h]), abs(b[h])) >= 0.5), key=lambda h: -a[h] * b[h])[:4]
+    return ", ".join(f"“{h.strip()}” {'more' if a[h] > 0 else 'less'} than usual" for h in best)
 
 
-def _mechanics_similarity(a: dict[str, float], b: dict[str, float]) -> float:
-    if not a or not b:
-        return 0.0
-    keys = tuple(a.keys())
-    mean_abs_diff = sum(abs(a[k] - b.get(k, 0.0)) for k in keys) / len(keys)
-    return max(0.0, min(1.0, 1.0 - mean_abs_diff * 2.5))
-
-
-def compare(a: StyleProfile, b: StyleProfile) -> StylometryResult:
-    """Compare two :class:`StyleProfile` fingerprints and return a transparent result."""
+def compare(a: StyleProfile, b: StyleProfile, norms: Optional[Norms] = None) -> StylometryResult:
+    """How alike two accounts write, and whether that is worth somebody's time to check."""
     if not (a.enough_text and b.enough_text):
-        return StylometryResult(
-            enough_text=False,
-            words_a=a.word_count,
-            words_b=b.word_count,
-        )
-
-    fn_sim = _cosine(a.function_vec, b.function_vec)
-    tri_sim = _cosine(a.trigram_vec, b.trigram_vec)
-    mech_sim = _mechanics_similarity(a.mechanics, b.mechanics)
-
-    # Weighted blend: function words carry the most topic-independent signal.
-    combined = 0.50 * fn_sim + 0.30 * tri_sim + 0.20 * mech_sim
-
-    reasons: list[str] = []
-    contradictions: list[str] = []
-
-    dialect_a, dialect_b = a.spelling_dialect, b.spelling_dialect
-    if {dialect_a, dialect_b} == {"us", "uk"}:
-        contradictions.append("Different spelling conventions (US vs. UK English)")
-        combined = max(0.0, combined - 0.12)
-
-    # Confidence ramp from MIN_WORDS (0.6x) to FULL_CONFIDENCE_WORDS (1.0x).
-    min_words = min(a.word_count, b.word_count)
-    confidence = min(1.0, 0.6 + 0.4 * (min_words - MIN_WORDS) / max(1, FULL_CONFIDENCE_WORDS - MIN_WORDS))
-
-    points = 0
-    if combined >= 0.88 and not contradictions:
-        points = min(MAX_POINTS, round(MAX_POINTS * confidence))
-        reasons.append(
-            f"Similar writing style across {a.word_count:,} and {b.word_count:,} public words "
-            f"(function words {fn_sim:.0%}, punctuation/mechanics {mech_sim:.0%})"
-        )
-    elif combined >= 0.80 and not contradictions:
-        points = min(MAX_POINTS, round(5 * confidence))
-        reasons.append(
-            f"Moderately similar writing style across {a.word_count:,} and {b.word_count:,} public words"
-        )
-
-    return StylometryResult(
-        enough_text=True,
-        words_a=a.word_count,
-        words_b=b.word_count,
-        score=round(combined, 4),
-        function_sim=round(fn_sim, 4),
-        trigram_sim=round(tri_sim, 4),
-        mechanics_sim=round(mech_sim, 4),
-        points=points,
-        reasons=reasons,
-        contradictions=contradictions,
-    )
+        return StylometryResult(False, a.word_count, b.word_count)
+    norms = norms or saved_norms()
+    if norms is None:
+        return StylometryResult(True, a.word_count, b.word_count)
+    one, two = (_unusual(p.words, FUNCTION_WORDS, p.group, norms) for p in (a, b))
+    dots, dashes = (_unusual(p.marks, (*_MARKS, *_HABITS), p.group, norms) for p in (a, b))
+    words, marks = _cosine(one, two), _cosine(dots, dashes)
+    score = (words + marks) / 2
+    against = []
+    if {a.spelling_dialect, b.spelling_dialect} == {"us", "uk"}:
+        against.append("Different spelling (American and British)")
+    lead = score >= LEAD_AT and not against
+    reasons = []
+    if lead:
+        both = _said(one | dots, two | dashes)
+        reasons.append(f"{LEAD}: {a.word_count:,} and {b.word_count:,} public words with the same habits"
+                       + (f", such as {both}" if both else ""))
+    return StylometryResult(True, a.word_count, b.word_count, round(score, 4), round(words, 4), round(marks, 4),
+                            lead, reasons, against)

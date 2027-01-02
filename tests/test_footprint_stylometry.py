@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 from urllib.parse import urlunparse
 
 import httpx
@@ -12,76 +13,69 @@ from footprint import config, match, semantic, stylometry
 from footprint.profile import Profile
 
 
-def _author_a_posts() -> list[str]:
-    base = (
-        "Honestly, though, I still think the quietest part of building software — the part "
-        "nobody really talks about — is how much time you spend deleting your own cleverness. "
-        "Maybe it's just me, or maybe we all learn the same lesson after a few years, because "
-        "every time I've tried to optimize something too early, it's come back to bite me. "
-        "Still, you can't just ignore performance altogether; you've got to measure first, "
-        "actually look at the numbers, and only then decide whether the complexity is worth it. "
-        "Here's what I usually do: write the plain version, check the color and behavior in real "
-        "use, organize the tests, and analyze where the time really goes — not where I guess it goes. "
-    )
-    return [base] * 8  # ~900+ words
+GLUE = stylometry.FUNCTION_WORDS[:80]
 
 
-def _author_a_other_topic() -> list[str]:
-    base = (
-        "Honestly, though, cooking weeknight pasta — the kind you actually make on a Tuesday — "
-        "isn't about fancy ingredients at all. Maybe it's just me, or maybe everyone realizes "
-        "this eventually, because every time I've overcomplicated a sauce, it's tasted flatter "
-        "than the simple version. Still, you can't just toss cold noodles in a pan; you've got "
-        "to save the pasta water, actually taste as you go, and organize your prep before the "
-        "water boils. Here's my favorite trick: watch the color of the garlic, keep the heat "
-        "gentle, and honor the texture — it's really that simple, and it never fails. "
-    )
-    return [base] * 8
+def writing(person: int, sample: int, words: int = 1500, extra: str = "") -> list[str]:
+    """An invented writer: always the same leanings, a different text for each sample."""
+    likes, dice = random.Random(person), random.Random(f"{person}/{sample}")
+    weights = [likes.uniform(0.2, 2.0) for _ in GLUE]
+    marks, odds = (",", " --", "...", "!", ";", " ("), [likes.random() ** 3 * 0.2 for _ in range(6)]
+    out = []
+    for word in dice.choices(GLUE, weights, k=words):
+        out.append(word + "".join(m for m, p in zip(marks, odds) if dice.random() < p))
+        if dice.random() < 0.08:
+            out[-1] += "."
+    return [" ".join(out) + " " + extra]
 
 
-def _author_b_uk_formal() -> list[str]:
-    base = (
-        "Furthermore, the committee concluded that longitudinal assessment of metropolitan "
-        "infrastructure requires rigorous methodological consistency across municipal districts. "
-        "In particular, colour grading, public behaviour metrics, and regional theatre funding "
-        "must be analysed prior to drafting any statutory programme. Where earlier frameworks "
-        "favoured rapid decentralisation, contemporary scholarship demonstrates that centralised "
-        "catalogues yield superior accountability. Consequently, neighbouring authorities ought "
-        "to organise periodic audits and maintain transparent licences for every contractor "
-        "engaged in civic maintenance! Why would any council abandon documented standards? "
-        "Such omissions inevitably compromise institutional credibility over subsequent decades. "
-    )
-    return [base] * 8
+def profile(person: int, sample: int = 0, site: str = "bsky.app", **more) -> stylometry.StyleProfile:
+    return stylometry.extract_profile(writing(person, sample, **more), site)
+
+
+NORMS = stylometry.learn([profile(n, site=site) for n in range(100, 120) for site in ("bsky.app", "github.com")])
 
 
 def test_abstains_below_min_words():
-    short_a = stylometry.extract_profile(["Short bio about coffee and hiking."])
-    short_b = stylometry.extract_profile(["Another short bio about coffee and hiking."])
-    res = stylometry.compare(short_a, short_b)
-    assert not res.enough_text
-    assert res.points == 0
-    assert res.reasons == []
+    res = stylometry.compare(profile(1, words=400), profile(1, 1), NORMS)
+    assert not res.enough_text and not res.lead and res.reasons == []
 
 
-def test_same_author_different_topics_scores_high():
-    prof_a = stylometry.extract_profile(_author_a_posts())
-    prof_b = stylometry.extract_profile(_author_a_other_topic())
-    res = stylometry.compare(prof_a, prof_b)
-    assert res.enough_text
-    assert res.score >= 0.80
-    assert res.points > 0
-    assert res.reasons
-    assert not res.contradictions
+def test_the_same_writer_is_a_lead_and_strangers_arent():
+    same = [stylometry.compare(profile(n), profile(n, 1, "github.com"), NORMS) for n in range(10)]
+    others = [stylometry.compare(profile(n), profile(n + 1, 1, "github.com"), NORMS) for n in range(10)]
+    assert all(r.lead for r in same)
+    assert max(r.score for r in others) < min(r.score for r in same)
+    assert same[0].reasons[0].startswith(stylometry.LEAD) and "than usual" in same[0].reasons[0]
+    assert stylometry.compare(profile(1), profile(1, 1), NORMS) == stylometry.compare(profile(1), profile(1, 1), NORMS)
 
 
-def test_different_author_and_dialect_flagged():
-    prof_a = stylometry.extract_profile(_author_a_posts())
-    prof_b = stylometry.extract_profile(_author_b_uk_formal())
-    res = stylometry.compare(prof_a, prof_b)
-    assert res.enough_text
-    assert res.points == 0
-    assert res.contradictions
-    assert any("US vs. UK" in c for c in res.contradictions)
+def test_british_and_american_spelling_withholds_the_lead():
+    us, uk = "color behavior favorite center", "colour behaviour favourite centre"
+    res = stylometry.compare(profile(1, extra=us), profile(1, 1, extra=uk), NORMS)
+    assert res.score >= stylometry.LEAD_AT and not res.lead and "spelling" in res.contradictions[0]
+
+
+def test_without_norms_there_are_no_leads(monkeypatch, tmp_path):
+    monkeypatch.setenv("FOOTPRINT_HOME", str(tmp_path))
+    res = stylometry.compare(profile(1), profile(1, 1))
+    assert res.enough_text and not res.lead
+    stylometry.norms_file().write_text("not json")
+    assert stylometry.saved_norms() is None
+    stylometry.norms_file().write_text(json.dumps({"means": NORMS.means, "spread": NORMS.spread}))
+    assert stylometry.compare(profile(1), profile(1, 1)).lead
+
+
+def test_norms_hold_only_glue_words_and_punctuation():
+    """They are measured on real people, so nothing anybody wrote may be in them."""
+    learned = stylometry.learn([profile(n, extra="Orla kiln glaze pottery " * 20) for n in range(8)])
+    allowed = set(stylometry.FUNCTION_WORDS) | set(stylometry._MARKS) | set(stylometry._HABITS)
+    assert set(learned.spread) <= allowed and all(set(m) <= allowed for m in learned.means.values())
+
+
+def test_curly_and_straight_quotes_are_one_habit():
+    a, b = (stylometry.extract_profile([t]) for t in ("I don\u2019t \u201cknow\u201d", "I don't \"know\""))
+    assert a == b
 
 
 def test_local_llm_rejects_non_loopback(monkeypatch):
