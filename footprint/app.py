@@ -354,9 +354,10 @@ def create_app(*, sites: Optional[dict] = None, client: Optional[httpx.AsyncClie
                         await queue.put(("podcasts", await podcasts.for_person(who, st.client, st.web)))
                     if published:
                         await queue.put(("published_start", {}))
-                        them = set(sorted_out["them"])
+                        them, said = registries.one_person(sorted_out)
                         maker = registries.person(username, [p for p in everyone if p.key in them], clues.name,
                                                   st.sites, pivoted.pages)
+                        maker.notes = said
                         await queue.put(("published", await registries.find(maker, st.client)))
                     if similar_names:
                         await queue.put(("similar_start", {}))

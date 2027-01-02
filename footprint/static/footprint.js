@@ -639,14 +639,17 @@
       d.work.forEach(function (w) {
         $('#w-tiles').appendChild(el('article', { class: 'tile found' }, [
           el('div', { class: 'site', text: w.title }),
-          el('div', { class: 'state', text: w.label + (w.at ? ' \u00b7 newest version ' + w.at : '') }),
+          el('div', { class: 'state', text: w.label + (w.at ? ' \u00b7 updated ' + w.at : '') }),
           el('a', { href: safeHref(w.url), target: '_blank', rel: 'noopener', text: 'Open on ' + w.registry }),
           w.about ? el('div', { class: 'why', text: w.about }) : null
         ].concat(w.why.map(function (y) { return el('div', { class: 'why because', text: y }); }))));
       });
       d.people.forEach(function (p) {
         $('#w-with').appendChild(el('li', {}, [el('span', { class: 'k', text: p.name }),
-          el('span', { class: 'v', text: count(p.count, p.what.replace(/s$/, '')) + ' together, from ' + p.where })]));
+          el('span', { class: 'v' }, [(p.sure ? '' : 'Probably ') + count(p.count, p.what.replace(/s$/, '')) + ' together, from ' + p.where + ': ']
+            .concat(p.shared.map(function (s, i) {
+              return el('span', {}, [i ? '; ' : '', el('a', { href: safeHref(s.url), target: '_blank', rel: 'noopener', text: s.title })]);
+            })))]));
       });
       $('#w-people').hidden = !d.people.length;
       $('#w-people .n').textContent = String(d.people.length);
@@ -689,7 +692,8 @@
           rows.push(['Published: ' + w.label, w.registry, '', w.url, w.title, w.about, '', '', w.at || '', '', w.why.join('; ')]);
         });
         published.people.forEach(function (p) {
-          rows.push(['Publishes with them', p.where, '', '', p.name, '', '', '', '', '', p.count + ' ' + p.what + ' together']);
+          rows.push([p.sure ? 'Publishes with them' : 'Probably publishes with them', p.where, '', p.shared[0].url, p.name, '', '', '', '', '',
+            p.count + ' ' + p.what + ' together: ' + p.shared.map(function (s) { return s.title + ' ' + s.url; }).join('; ')]);
         });
       }
       save(filename('csv'), 'text/csv', csv(rows));

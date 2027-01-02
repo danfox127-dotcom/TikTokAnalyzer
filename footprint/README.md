@@ -99,11 +99,16 @@ Also on that page:
   links to them, with the episodes. **Same name only** has nothing to back it up. Apple is
   sent the names, and only when you tick the box. Only each feed's first 2 MB is read
 - **Look for published work**: asks public registries about the accounts that look like theirs.
-  **npm** and **PyPI** packages count when they lead back to their GitHub or website, so most are "probably": anybody can
-  publish a package that links to somebody else's project. **Hugging Face** is asked when their account there was found.
-  An **ORCID** research record is read only when their own profile or page links to it, never looked up by name, and shows
-  the jobs, studies and papers they chose to publish. **OpenAlex** says who wrote those papers with them. Email addresses
-  in the registries aren't shown, and nothing is kept
+  If your clues fit several accounts that nothing ties together, they could be different people, so they aren't asked about.
+  **npm** lists everything from an npm account found to be theirs. From an account that only shares their GitHub username,
+  and on **PyPI**, a package counts only when it leads back to their GitHub or website. Those are "probably": anybody can
+  publish a package that links to somebody else's project. **Hugging Face** is asked about their account there, or one
+  their profile links to that has their username. An **ORCID** research record is read only when their own profile or page
+  links to it, never looked up by name. It shows the jobs, studies and papers they chose to publish, or just the link when
+  neither the name on it nor a link back confirms it is theirs. **OpenAlex** says who wrote those papers with them, and
+  which papers. Only when you tick the box, usernames go to npm, Hugging Face and GitHub (with your GitHub token, if you
+  set one), project names to PyPI, the ORCID number to ORCID, and paper numbers to OpenAlex. Email addresses are taken
+  out, and nothing is kept
 - **Find this photo**: links to Google, Yandex and TinEye. The photo's address goes to
   them only when you click
 - **Save as PDF** (folded lists are left out), **Spreadsheet** (everything) and **Data**
