@@ -12,7 +12,7 @@ strangers. This sorts the accounts instead, using the same-person score
 - ``bare``: the name is taken there, and nothing about its owner is public
 
 Also here: the summary in words and the timeline, both made only of what those
-accounts say, and similar usernames worth trying.
+accounts say.
 """
 
 from __future__ import annotations
@@ -46,6 +46,22 @@ def _has(words: str, *texts: Optional[str]) -> bool:
     return bool(want) and any(f" {want} " in f" {fold(t)} " for t in texts if t)
 
 
+def _leads_to(p: Profile, clue: str) -> bool:
+    """Does a profile link to a website or ``@account`` the searcher gave?"""
+    links = [target_of(x) for x in p.links]
+    if clue.startswith("@"):
+        return any(x.rsplit("/", 1)[-1].lstrip("@") == clue.lstrip("@").casefold() for x in links)
+    if "." not in clue or " " in clue or "@" in clue:
+        return False
+    want = target_of(clue)
+    return any(x == want or x.startswith(want + "/") for x in [*links, target_of(p.url)])
+
+
+def links_to(p: Profile, clues: Clues) -> bool:
+    """:func:`_leads_to`, for anything they gave. More than a word in common."""
+    return any(_leads_to(p, c) for c in map(str.strip, clues.other.split(",")) if c)
+
+
 def fits(p: Profile, clues: Clues) -> tuple[int, list[str]]:
     """How an account sits with the clues: 2 fits, 1 could, 0 can't tell, -1 somebody else."""
     why, strong, named = [], False, ""
@@ -61,16 +77,9 @@ def fits(p: Profile, clues: Clues) -> tuple[int, list[str]]:
         strong = True
         why.append(f"Mentions {clues.place}")
     about = [p.bio, *p.orgs, *p.topics, p.schema_meta.get("job_title"), p.schema_meta.get("alumni_of")]
-    links = [target_of(x) for x in p.links]
     for clue in filter(None, (c.strip() for c in clues.other.split(","))):
         address = "." in clue and " " not in clue and "@" not in clue
-        if address:
-            want = target_of(clue)
-            hit = any(x == want or x.startswith(want + "/") for x in [*links, target_of(p.url)])
-        else:
-            handle = clue.lstrip("@").casefold()
-            hit = _has(clue, *about) or (clue.startswith("@") and any(x.rsplit("/", 1)[-1].lstrip("@") == handle
-                                                                     for x in links))
+        hit = _leads_to(p, clue) or (not address and _has(clue, *about))
         if hit or (address and _has(clue, p.bio)):
             strong = True
             why.append(f"Links to {clue}" if address else f"Mentions {clue}")
@@ -177,25 +186,3 @@ def timeline(them: list[Profile]) -> list[dict]:
             out.append(dict(at=p.last_active[:10], what=f"Last public post on {p.name}",
                             source=p.sources.get("last_active", "")))
     return sorted(out, key=lambda e: e["at"])
-
-
-# -------------------------------------------------------- similar usernames --
-
-def similar(username: str, names: list[str], limit: int = 8) -> list[str]:
-    """Usernames the same person might use elsewhere: other separators, no
-    trailing numbers, and the usual ways of writing their real name."""
-    base = username.casefold()
-    parts = [x for x in re.split(r"[._-]+", base) if x]
-    out = []
-    if len(parts) > 1:
-        out += ["".join(parts), "_".join(parts), ".".join(parts), "-".join(parts)]
-    stem = base.rstrip("0123456789").rstrip("._-")
-    if len(stem) >= 4:
-        out.append(stem)
-    for name in names:
-        words = re.findall(r"[a-z]+", fold(name))
-        if len(words) >= 2:
-            a, z = words[0], words[-1]
-            out += [a + z, f"{a}.{z}", f"{a}_{z}", a[0] + z, a + z[0], z + a]
-    out += ["real" + base, base + "_", "the" + base]
-    return [x for x in dict.fromkeys(out) if x != base and 4 <= len(x) <= 30][:limit]

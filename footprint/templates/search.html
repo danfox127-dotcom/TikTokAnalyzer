@@ -16,7 +16,7 @@
         <small>{{ status.big }} · a few seconds</small></label>
       <label class="opt"><input type="radio" name="scope" value="all"> Everywhere
         <small>{{ status.sites }} sites</small></label>
-      <label class="opt"><input type="checkbox" name="similar" value="1"> Try similar names too
+      <label class="opt"><input type="checkbox" name="similar" value="1"> Look for other usernames
         <small>about 20 s more</small></label>
       <label class="opt"><input type="checkbox" name="podcasts" value="1"> Look for podcasts
         <small>asks Apple by name</small></label>
@@ -76,9 +76,14 @@
     </section>
     <div id="p-buckets"></div>
     <section class="panel" id="similar" hidden>
-      <p class="title">Similar usernames</p>
+      <p class="title">Other usernames</p>
       <p class="sub" id="s-status"></p>
       <div class="tiles" id="s-tiles"></div>
+      <details class="drawer" id="s-maybe" hidden><summary>Could be them, less to go on <span class="n">0</span>
+        <small>— some likeness, but nothing firm enough to tie them to this person</small></summary>
+        <div class="body"><div class="tiles" id="s-others"></div></div></details>
+      <details class="drawer" id="s-names" hidden><summary>Names tried <span class="n">0</span></summary>
+        <div class="body"><ul class="reasons" id="s-tried"></ul></div></details>
     </section>
     <section class="panel" id="pods" hidden>
       <p class="title">Podcasts</p>

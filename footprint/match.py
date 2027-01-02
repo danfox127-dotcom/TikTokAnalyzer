@@ -70,7 +70,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import pagedata, tiers
+from . import nicknames, pagedata, tiers
 from . import timezone as rhythm
 from .manifest import ALIASES, USER_AGENT
 from .profile import Profile, target_of
@@ -299,6 +299,9 @@ def distance(a: str, b: str) -> int:
     return bin(int(a, 16) ^ int(b, 16)).count("1")
 
 
+CROPPED = "Profile photos match (one looks like a cropped or framed copy)"
+
+
 def same_photo(a: Profile, b: Profile) -> Optional[str]:
     """How two profile photos match, in words, or None."""
     if a.photo_hash and b.photo_hash:
@@ -315,7 +318,7 @@ def same_photo(a: Profile, b: Profile) -> Optional[str]:
             if whole and pieces:
                 parts += [(whole, piece) for piece in pieces.split(",")]
         if any(distance(x, y) <= CROP_MATCH_BITS for x, y in parts):
-            return "Profile photos match (one looks like a cropped or framed copy)"
+            return CROPPED
     except ValueError:  # a fingerprint saved by some other version
         pass
     return None
@@ -413,7 +416,7 @@ def compare_names(a: Profile, b: Profile) -> str:
     one, two = na.split(), nb.split()
 
     def fits(x: str, y: str) -> bool:
-        return x == y or (min(len(x), len(y)) == 1 and x[0] == y[0])
+        return x == y or (min(len(x), len(y)) == 1 and x[0] == y[0]) or nicknames.same(x, y)
 
     def unmatched(these: list[str], those: list[str]) -> list[str]:
         left, rest = list(those), []
@@ -424,7 +427,7 @@ def compare_names(a: Profile, b: Profile) -> str:
 
     extra_one, extra_two = unmatched(one, two), unmatched(two, one)
     if not extra_one and not extra_two and min(len(one), len(two)) >= 2:
-        return "agree"  # P. Nwachukwu and Peter N
+        return "agree"  # P. Nwachukwu and Peter N, or Liz and Elizabeth Miller
     if any(len(w) >= 3 and w in two for w in one):
         if all(len(w) == 1 for w in extra_one + extra_two):
             return "agree"

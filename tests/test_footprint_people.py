@@ -1,4 +1,4 @@
-"""Sure hits, and sorting them by person: made-up names, error pages, clues, similar names, bulk."""
+"""Sure hits, and sorting them by person: made-up names, error pages, clues, other usernames, bulk."""
 
 import copy
 
@@ -151,12 +151,6 @@ class TestSort:
         assert d["them"] == [] and d["summary"] == [] and d["timeline"] == []
 
 
-def test_similar_names():
-    got = people.similar("sarah.miller92", ["Sarah Miller"])
-    assert "sarahmiller92" in got and "sarah.miller" in got and "sarahmiller" in got
-    assert "sarah.miller92" not in got and len(got) <= 8 and len(set(got)) == len(got)
-
-
 PAGE = ('<html><head><title>{t}</title><meta property="og:title" content="{t}"><meta property="og:description" '
         'content="{b}"></head><body><div class="profile"></div></body></html>')
 
@@ -202,8 +196,9 @@ class TestApp:
             got = dict(_events(r))
         assert got["people"]["counts"] == {"fits": 1}
         s = got["similar"]
-        assert "miraokafor" in s["tried"] and s["found"] == 2
-        assert [a["key"] for a in s["accounts"]] == ["tiktok.com/miraokafor"]  # not Hugo's
+        assert "miraokafor" in [t["name"] for t in s["tried"]] and s["found"] == 2
+        assert [a["key"] for a in s["accounts"]] == ["tiktok.com/miraokafor"] and s["maybe"] == []  # not Hugo's
+        assert got["similar_progress"]["done"] == got["similar_progress"]["of"] == len(s["tried"])
 
     def test_bulk(self, client):
         assert "Many names" in client.get("/bulk").text
