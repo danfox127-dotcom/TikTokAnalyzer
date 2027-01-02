@@ -419,6 +419,7 @@ ideas on real writing, and no search shows either yet:
 
 - **Do two accounts write alike?** (`stylometry.py`) It compares glue words and punctuation with what is usual on each
   platform. It only ever gives a lead to check by eye, never points, and at least 90% of its leads have to be right.
+  It passed on the half used for tuning and **missed on the held-out half**, so it isn't shown.
 - **Do they link to the same little-known places?** This would add points, so it must also never join two strangers, and
   must find people today's score misses. It hasn't passed.
 

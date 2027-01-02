@@ -16,6 +16,8 @@ only. It was measured on real people, so it isn't in this public repo: ``python 
 scripts.footprint_eval.depth norms`` writes it to ``~/.footprint/style-norms.json``. Without that
 file there are simply no leads. ``python -m tests.eval_footprint_depth`` judges the result.
 
+**Not shown anywhere yet:** it missed its mark on the held-out half (January 2027).
+
 **What a lead means.** Most people's two accounts don't reach :data:`LEAD_AT`, so no lead says
 nothing either way. A lead isn't proof, and adds nothing in :mod:`footprint.match`. It needs
 :data:`MIN_WORDS` words of English on both sides, and it is withheld when one side spells the

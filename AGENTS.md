@@ -53,7 +53,8 @@ cd algorithmic-mirror && npm test      # the Next.js app
   precision at 0.95 or more and recall at 0.85 or more.
 - `python -m scripts.footprint_eval.real score` checks real organisations and can be run freely. `real final` is the
   held-out half: never tune on it. It was used in December 2026, so a fair new test needs new organisations.
-- Writing style (`stylometry.py`) is a lead to check, and never adds points in `match.py`. Shared links may, once
+- Writing style (`stylometry.py`) never adds points in `match.py`. It is meant as a lead to check, but missed its mark on
+  the held-out half, so don't show it until it passes on newly collected people. Shared links may add points once
   `python -m tests.eval_footprint_depth` passes them. `--final` is the held-out half: never tune on it.
 - Changed Faves' topic rules (`favorites/themes.py`)? `scripts/topics_eval/` holds the tools for judging them. Never tune
   on held-out saves or change the owner's labels.
