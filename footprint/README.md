@@ -411,6 +411,29 @@ The invented pairs include the hard cases: impersonators, fan pages, coworkers,
 two people with one name. For the real ones, each organisation's own website is
 the answer key. What is collected stays in `~/.footprint/eval`.
 
+### Two signals still on trial
+
+`corpus.py` can read what an account has posted lately on Bluesky, Mastodon, Hacker News, GitHub, YouTube, a blog, and
+Reddit when it answers. It signs in nowhere, and keeps it all in memory. Searches don't use it yet. It is there to try two
+ideas on real writing, and no search shows either yet:
+
+- **Do two accounts write alike?** (`stylometry.py`) It compares glue words and punctuation with what is usual on each
+  platform. It only ever gives a lead to check by eye, never points, and at least 90% of its leads have to be right.
+  It passed on the half used for tuning and **missed on the held-out half**, so it isn't shown.
+- **Do they link to the same little-known places?** This would add points, so it must also never join two strangers, and
+  must find people today's score misses. It hasn't passed.
+
+```bash
+python -m scripts.footprint_eval.depth collect    # real public writing, once: about 15 minutes
+python -m tests.eval_footprint_depth              # the half for tuning
+python -m tests.eval_footprint_depth --final      # the held-out half: once, at the end
+python -m scripts.footprint_eval.depth norms      # what is usual, from the tuning half, for stylometry.py
+python -m scripts.footprint_eval.depth delete     # throw the writing away
+```
+
+What is collected stays in `~/.footprint/eval`. People are numbered, not named, but what they wrote is saved word for
+word, so delete it when you're done.
+
 ## Optional settings
 
 `~/.footprint/.env` can hold a free `GITHUB_TOKEN` (GitHub then allows 5,000
