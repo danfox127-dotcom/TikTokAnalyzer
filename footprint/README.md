@@ -265,6 +265,17 @@ The report also lists **podcasts** on Apple Podcasts that carry the brand's name
 yours if its feed is on your website's domain, and *probably* yours if it is published
 under the brand's name and its description links to you. Anybody could write that, so check. Apple is sent the brand's name.
 
+**Ask an AI about it.** *Download case file* turns the report into numbered facts, each with
+its source and marked proved, strong or weak, with the contradictions and the gaps
+numbered too. Its instructions make an AI cite them and keep facts, inferences and guesses
+apart. Give it to whichever AI you use: Footprint sends it nowhere. For accounts that
+aren't the brand's it names the platform, never the person. (An account that links to your
+website counts as yours, so a fan's or an employee's could be among them, and a podcast published under the brand's name shows its publisher:
+look it over.) Paste the answer back and
+Footprint lists claims that cite nothing, cite a number that doesn't exist, call
+something a fact on weak evidence, or quote words that aren't in the file. It can't tell
+whether a fact was read correctly, and the answer isn't saved.
+
 ## The Watchlist
 
 Press **Track changes** on a brand report to keep it as a starting point: for your
@@ -415,6 +426,7 @@ only Wikimedia is sent it. None of these is ever needed.
 | `pagedata.py` | Structured data and embedded profiles in a page already downloaded |
 | `gpg.py` | The names and addresses in a public PGP key |
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
+| `casefile.py` | A brand report as numbered facts for an AI, and the check on its answer |
 | `podcasts.py` | Finds podcasts by or about a person or brand, and reads their feeds for proof |
 | `people.py`, `similar.py` | Sorts found accounts by person, with the summary and timeline; tries similar usernames |
 | `store.py` | SQLite memory in `~/.footprint/footprint.db`: timings, health, reports, a brand's last subdomain list, the Watchlist |

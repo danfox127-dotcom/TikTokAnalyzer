@@ -86,6 +86,27 @@
       <div class="picks" id="b-picks"></div>
       <div class="code"><pre id="b-jsonld"></pre><button class="btn small" type="button" id="b-copy">Copy</button></div>
     </div>
+    <h2>Ask an AI about it</h2>
+    <div class="panel">
+      <p class="sub">The case file is this report as numbered facts, each with its source and how sure it is, plus
+        instructions that make an AI cite them. Give it to the AI you use. Nothing is sent from here.</p>
+      <div class="form-actions">
+        <a class="btn small" id="b-case" href="#">Download case file</a>
+        <button class="btn ghost small" type="button" id="b-case-copy">Copy it instead</button>
+      </div>
+      <form id="b-answer-form" class="field">
+        <label for="b-answer">Then paste the AI's answer here to check it</label>
+        <textarea id="b-answer" rows="6" spellcheck="false"></textarea>
+        <small>Finds claims that cite no fact, cite one that doesn't exist, or quote words that aren't in the file.
+          It can't tell whether a fact was read correctly. Your answer isn't saved.</small>
+        <div class="form-actions"><button class="btn small" type="submit" id="b-answer-go">Check the answer</button></div>
+      </form>
+      <div id="b-answer-out" aria-live="polite" hidden>
+        <p class="title" id="b-answer-title"></p>
+        <p class="sub" id="b-answer-sub"></p>
+        <ul class="findings" id="b-answer-list"></ul>
+      </div>
+    </div>
     <div class="panel track">
       <div><p class="title">Watch this brand</p>
         <p class="sub" id="b-track-note">Keep this report as a starting point. Next time, Footprint tells you what
