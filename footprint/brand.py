@@ -39,7 +39,7 @@ from urllib.parse import unquote, urljoin, urlparse
 import httpx
 
 from . import breaches as breach_check
-from . import check, domain_intel, mailcheck, match, phone, store, techstack, tiers, watchlist, wikidata
+from . import check, domain_intel, mailcheck, match, phone, podcasts, store, techstack, tiers, watchlist, wikidata
 from .manifest import PLACEHOLDER, USER_AGENT, Site, site_key
 from .profile import Profile, account_key
 from .profile import fetch as fetch_profile
@@ -48,6 +48,8 @@ from .timezone import hint as time_hint
 logger = logging.getLogger(__name__)
 
 DORMANT_AFTER = timedelta(days=180)
+DORMANT_SHOW_DAYS = 365     # podcasts take longer breaks than social accounts
+MAX_SHOWS = 5               # podcasts named in one finding
 ESTABLISHED_DAYS = 730      # the brand's own accounts, on average, for a new one to stand out
 
 # First path segments that are never a username.
@@ -300,7 +302,8 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
           profiles: dict[tuple[str, str], Profile], *, now: Optional[datetime] = None,
           mail: Optional[dict] = None, breaches: Optional[dict] = None,
           domain: Optional[dict] = None, archives: Optional[dict[str, dict]] = None,
-          listed_on: Optional[dict] = None, sites: Optional[dict[str, Site]] = None) -> dict:
+          listed_on: Optional[dict] = None, sites: Optional[dict[str, Site]] = None,
+          shows: Optional[dict] = None) -> dict:
     """Assemble the report from what the search found. Pure: no network.
 
     ``mail`` is :func:`footprint.mailcheck.check` for the website's domain;
@@ -308,7 +311,8 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
     what each registry in :mod:`footprint.domain_intel` said; ``archives`` is
     :func:`footprint.domain_intel.archived` for dead links, by address; ``listed_on``
     is the brand's Wikidata entry (:func:`footprint.wikidata.find`); ``sites`` is for
-    reading the links on the brand's own profiles.
+    reading the links on the brand's own profiles; ``shows`` is
+    :func:`footprint.podcasts.for_brand`.
     """
     now = now or datetime.now(timezone.utc)
     primary = handles[0] if handles else ""
@@ -440,7 +444,7 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
     _flag_impersonators(rows, now)
     phones = [phone.facts(n) for n in website.phones[:5]]
     findings = consistency(website, rows, ours, now, mail=mail, phones=phones, breaches=breaches,
-                           domain=domain, listed_on=listed_on, conflicts=conflicts)
+                           domain=domain, listed_on=listed_on, conflicts=conflicts, shows=shows)
     posting = time_hint([t for p in ours for t in p.post_times], [p.name for p in ours if p.post_times])
     same_as = [r["url"] for r in rows if r["status"] in ("confirmed", "probably") and not r.get("named_only")]
     return dict(
@@ -452,6 +456,7 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
         same_as=same_as, jsonld=jsonld(brand_name, website.url, same_as),
         counts={s: sum(1 for r in rows if r["status"] == s) for s in ROW_WORDS},
         mail=mail, phones=phones, breaches=breaches, domain=domain or {}, wikidata=listed_on,
+        podcasts=shows,
     )
 
 
@@ -475,7 +480,8 @@ def _flag_impersonators(rows: list[dict], now: datetime) -> None:
 def consistency(website: Website, rows: list[dict], ours: list[Profile], now: datetime, *,
                 mail: Optional[dict] = None, phones: Optional[list[dict]] = None,
                 breaches: Optional[dict] = None, domain: Optional[dict] = None,
-                listed_on: Optional[dict] = None, conflicts: Optional[list[dict]] = None) -> list[dict]:
+                listed_on: Optional[dict] = None, conflicts: Optional[list[dict]] = None,
+                shows: Optional[dict] = None) -> list[dict]:
     """What a reader should fix, in plain words. Each finding: level, title, detail."""
     out: list[dict] = []
 
@@ -619,7 +625,27 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
                 "organisations that independent sources have written about.")
         elif absent:
             add("info", "Not on your Wikidata entry", f"{', '.join(absent)}. Your entry: {listed_on['url']}")
+    if shows and shows.get("checked"):
+        _podcast_findings(shows["shows"], website.domain, now, add)
     return out
+
+
+def _podcast_findings(shows: list[dict], domain: str, now: datetime, add) -> None:
+    def listed(some: list[dict]) -> str:
+        more = f" and {len(some) - MAX_SHOWS} more" if len(some) > MAX_SHOWS else ""
+        return ", ".join(f"“{s['title']}”" for s in some[:MAX_SHOWS]) + more
+
+    loose = [s for s in shows if s["role"] == "name" and s["read"]]
+    if loose:
+        add("info", f"{len(loose)} podcast{'s carry' if len(loose) != 1 else ' carries'} your name without linking to {domain}",
+            f"{listed(loose)}. If they're yours, add your website to each show's description. If not, they're using your name.")
+    mine = [s for s in shows if s["role"] in ("ours", "likely") and s["latest"]]
+    year_ago = (now - timedelta(days=DORMANT_SHOW_DAYS)).date().isoformat()
+    quiet = [s for s in mine if s["latest"] < year_ago]
+    if quiet:
+        add("info", f"{len(quiet)} of your {len(mine)} podcasts on Apple Podcasts {'have' if len(quiet) != 1 else 'has'} "
+                    "had no new episode in over a year" if len(mine) != 1 else
+            "Your podcast has had no new episode in over a year", f"{listed(quiet)}. People searching still find them.")
 
 
 def _last_copy(archive: Optional[dict]) -> str:
@@ -644,7 +670,8 @@ def new_id() -> str:
 
 
 async def run(brand_name: str, handles: list[str], website_url: str, sites: dict[str, Site],
-              client: httpx.AsyncClient, conn=None, *, big_only: bool = True) -> AsyncIterator[tuple[str, dict]]:
+              client: httpx.AsyncClient, conn=None, *, big_only: bool = True,
+              web: Optional[httpx.AsyncClient] = None) -> AsyncIterator[tuple[str, dict]]:
     """The whole report, as a stream of ``(event, data)`` for the page to show live.
 
     Events: ``website``, ``mail``, ``breaches``, ``result``, ``details``, and ``domain``
@@ -652,7 +679,8 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
     its ``id``); always ``done`` last. The certificate log can be very slow, so the
     report doesn't wait for it: its ``domain`` event may come after, and the saved
     report is then updated. For a brand on the Watchlist, ``changes`` comes just
-    before ``done``: only then is everything in.
+    before ``done``: only then is everything in. ``web`` opens podcast feeds
+    (:func:`footprint.pagefetch.client`); without it, podcasts aren't looked for.
     """
     handles = [h.strip().lstrip("@") for h in handles if h.strip().lstrip("@")]
     website = await read_website(website_url, sites, client)
@@ -676,10 +704,13 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
     registries = domain_intel.start(website.domain, client, tell, conn=conn)
     registries["technology"] = asyncio.create_task(built_with())
     lookup = asyncio.create_task(wikidata.find(brand_name, website.domain, client))
-    background = [*registries.values(), lookup]
+    shows = asyncio.create_task(podcasts.for_brand(
+        brand_name or website.name, website.domain, client, web,
+        own=website.domain not in sites and website.domain not in domain_intel.SHARED_HOSTS)) if web else None
+    background = [*registries.values(), lookup] + ([shows] if shows else [])
     try:
         async for event in _report(brand_name, handles, website, sites, client, conn, big_only,
-                                   queue, domain, registries, background, lookup):
+                                   queue, domain, registries, background, lookup, shows):
             yield event
     finally:
         for task in background:
@@ -689,7 +720,7 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
 async def _report(brand_name: str, handles: list[str], website: Website, sites: dict[str, Site],
                   client: httpx.AsyncClient, conn, big_only: bool, queue: asyncio.Queue, domain: dict[str, dict],
                   registries: dict[str, asyncio.Task], background: list[asyncio.Task],
-                  lookup: asyncio.Task) -> AsyncIterator[tuple[str, dict]]:
+                  lookup: asyncio.Task, shows: Optional[asyncio.Task]) -> AsyncIterator[tuple[str, dict]]:
     """The rest of :func:`run`, once the registries have been asked. Tasks started
     here join ``background``, which the caller cancels at the end."""
     mail = (await mailcheck.check(website.domain, client)).to_dict()
@@ -773,7 +804,7 @@ async def _report(brand_name: str, handles: list[str], website: Website, sites: 
 
     report = build(brand_name, handles, website, results, profiles, mail=mail,
                    breaches=known_breaches, domain=dict(domain), archives=archives,
-                   listed_on=listed_on, sites=sites)
+                   listed_on=listed_on, sites=sites, shows=await shows if shows else None)
     report["id"] = new_id()
     report["created_at"] = store.now_iso()
     report["scope"] = "big" if big_only else "all"

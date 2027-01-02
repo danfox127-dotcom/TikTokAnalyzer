@@ -163,6 +163,28 @@
     </tbody>
   </table>
 
+  {% if r.podcasts %}
+  <h2>Podcasts</h2>
+  {% if r.podcasts.error %}<p class="small">{{ r.podcasts.error }}</p>
+  {% elif not r.podcasts.shows %}<p class="small">No podcast with this name, or linking to {{ r.brand.domain }}, on Apple Podcasts.</p>
+  {% else %}
+  <table>
+    <thead><tr><th>Show</th><th>Newest episode</th><th>Whose</th><th>Why</th></tr></thead>
+    <tbody>
+    {% for s in r.podcasts.shows %}
+      <tr>
+        <td><a href="{{ s.url }}">{{ s.title }}</a><div class="small">{{ s.author }}</div></td>
+        <td style="white-space:nowrap">{{ s.latest or 'Not given' }}</td>
+        <td><span class="pill {{ {'ours': 'confirmed', 'likely': 'probably', 'name': 'possibly'}.get(s.role, 'unknown') }}">{{ s.label }}</span></td>
+        <td><ul class="ev">{% for w in s.why %}<li>{{ w }}</li>{% endfor %}</ul></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p class="small">From Apple Podcasts (United States) and each show's public feed.{% if r.podcasts.more %} There may be more: Apple returns 50 at most.{% endif %}</p>
+  {% endif %}
+
   <h2>When the accounts post</h2>
   <p class="small">{{ r.posting.summary }}</p>
   {% if r.posting.rhythm_note or r.posting.automation_note %}<ul class="ev">

@@ -376,7 +376,7 @@
     var pivots = new Pivots();
     var tiles = {}, counts = {};
     var total = 0, answered = 0;
-    var profiles = {}, sorted = null, similar = null;
+    var profiles = {}, sorted = null, similar = null, podcasts = null;
 
     form.addEventListener('submit', function (e) { e.preventDefault(); start(); });
     if ($('#u').value.trim()) start();
@@ -398,9 +398,9 @@
       $('#hero-name').textContent = '@' + u;
       ['#big', '#more', '#same-grid'].forEach(function (s) { $(s).textContent = ''; });
       ['#p-summary', '#p-buckets', '#s-tiles', '#t-rows'].forEach(function (s) { $(s).textContent = ''; });
-      ['#people', '#similar', '#timeline'].forEach(function (s) { $(s).hidden = true; });
+      ['#people', '#similar', '#timeline', '#pods', '#o-names'].forEach(function (s) { $(s).hidden = true; });
       $('#live').hidden = false;
-      profiles = {}; sorted = null; similar = null;
+      profiles = {}; sorted = null; similar = null; podcasts = null;
       ['#more-wrap', '#same', '#tz'].forEach(function (s) { $(s).hidden = true; });
       ['unclear', 'not_found', 'cant_exist', 'skipped'].forEach(function (k) {
         var d = $('#d-' + k);
@@ -560,6 +560,33 @@
       });
     }
 
+    function onPodcasts(d) {
+      podcasts = d;
+      var near = d.shows.filter(function (s) { return s.role !== 'name'; });
+      var others = d.shows.filter(function (s) { return s.role === 'name'; });
+      $('#o-status').textContent = d.error ? d.error
+        : 'Asked Apple Podcasts for ' + d.tried.map(function (t) { return '\u201c' + t + '\u201d'; }).join(', ') + ' and read '
+          + count(d.looked_at, 'show') + '. ' + (near.length ? '' : 'None could be tied to this person.');
+      function put(box, shows) {
+        shows.forEach(function (s) {
+          box.appendChild(el('article', { class: 'tile' + (s.role === 'name' ? '' : ' found') }, [
+            el('div', { class: 'site', text: s.title }),
+            el('div', { class: 'state', text: s.label + (s.latest ? ' \u00b7 newest episode ' + s.latest : '') }),
+            el('a', { href: safeHref(s.url), target: '_blank', rel: 'noopener', text: 'Open in Apple Podcasts' })
+          ].concat(s.why.map(function (w) { return el('div', { class: 'why because', text: w }); }),
+            s.found_in.map(function (e) {
+              var title = (e.at ? e.at + ' \u00b7 ' : '') + e.title;
+              return safeHref(e.url) ? el('a', { class: 'why', href: safeHref(e.url), target: '_blank', rel: 'noopener', text: title })
+                : el('div', { class: 'why', text: title });
+            }))));
+        });
+      }
+      put($('#o-tiles'), near);
+      put($('#o-others'), others);
+      $('#o-names').hidden = !others.length;
+      $('#o-names .n').textContent = String(others.length);
+    }
+
     function filename(ext) {
       return 'footprint-' + searched.replace(/[^\w.-]+/g, '_') + '-' + new Date().toISOString().slice(0, 10) + '.' + ext;
     }
@@ -576,13 +603,17 @@
       ((similar || {}).accounts || []).forEach(function (a) {
         rows.push(['Similar username', a.name, a.username, a.url, a.display_name, '', '', '', '', '', a.why.join('; ')]);
       });
+      ((podcasts || {}).shows || []).forEach(function (s) {
+        rows.push(['Podcast: ' + s.label, 'Apple Podcasts', '', s.url, s.title, '', '', '', s.latest || '', s.feed,
+          s.why.concat(s.found_in.map(function (e) { return (e.at ? e.at + ' ' : '') + e.title; })).join('; ')]);
+      });
       save(filename('csv'), 'text/csv', csv(rows));
     });
     $('#x-json').addEventListener('click', function () {
       if (!sorted) return;
       save(filename('json'), 'application/json', JSON.stringify({ username: searched, made: new Date().toISOString(),
         accounts: sorted.accounts.map(function (a) { return Object.assign({}, a, { profile: profiles[a.key] || null }); }),
-        summary: sorted.summary, timeline: sorted.timeline, similar: similar }, null, 2));
+        summary: sorted.summary, timeline: sorted.timeline, similar: similar, podcasts: podcasts }, null, 2));
     });
     $('#x-pdf').addEventListener('click', function () { window.print(); });
 
@@ -623,6 +654,7 @@
       ticker = setInterval(function () { $('#m-time').textContent = ((performance.now() - t0) / 1000).toFixed(1); }, 100);
       var ask = new URLSearchParams({ u: u, scope: scope, nsfw: nsfw,
         similar_names: form.querySelector('input[name=similar]').checked ? 1 : 0,
+        podcast_search: form.querySelector('input[name=podcasts]').checked ? 1 : 0,
         name: $('#c-name').value.trim(), place: $('#c-place').value.trim(), other: $('#c-other').value.trim() });
       source = new EventSource('/search/stream?' + ask);
       var on = function (name, fn) { source.addEventListener(name, function (e) { fn(JSON.parse(e.data)); }); };
@@ -653,6 +685,13 @@
         $('#m-phase').textContent = 'Trying similar names…';
       });
       on('similar', onSimilar);
+      on('podcasts_start', function () {
+        $('#pods').hidden = false;
+        $('#people').hidden = false;
+        $('#o-status').textContent = 'Looking for podcasts…';
+        $('#m-phase').textContent = 'Looking for podcasts…';
+      });
+      on('podcasts', onPodcasts);
       on('done', function (d) { stop('Done — every site answered in ' + d.searched.toFixed(1) + ' s.'); });
       on('failed', function (f) { stop('Something went wrong: ' + f.message); });
       // The stream ends on its own after "done"; anything else is a dropped
@@ -879,6 +918,7 @@
           el('td', {}, [why, kept])
         ]));
       });
+      shows(r);
       tracked(r.tracked);
       $('#b-tz-summary').textContent = r.posting.summary;
       var notes = $('#b-tz-notes');
@@ -892,6 +932,28 @@
       }
       picks(r);
       $('#b-json').href = '/brand/report/' + encodeURIComponent(r.id) + '.json';
+    }
+
+    function shows(r) {
+      var d = r.podcasts, rows = $('#b-pods-rows');
+      $('#b-pods').hidden = !d;
+      if (!d) return;
+      rows.textContent = '';
+      $('#b-pods-wrap').hidden = !d.shows.length;
+      d.shows.forEach(function (s) {
+        var why = el('ul', { class: 'evidence' });
+        s.why.forEach(function (w) { why.appendChild(el('li', { text: w })); });
+        rows.appendChild(el('tr', {}, [
+          el('td', {}, [el('a', { href: safeHref(s.url), target: '_blank', rel: 'noopener', text: s.title }),
+            el('div', { class: 'bio', text: s.author })]),
+          el('td', { class: 'day', text: s.latest || 'Not given' }),
+          el('td', {}, [el('span', { class: 'pill ' + ({ ours: 'confirmed', likely: 'probably', name: 'possibly' }[s.role] || 'unknown'), text: s.label })]),
+          el('td', {}, [why])
+        ]));
+      });
+      $('#b-pods-note').textContent = d.error || ((d.shows.length ? '' : 'No podcast with this name, or linking to '
+        + r.brand.domain + ', on Apple Podcasts. ') + "From Apple Podcasts (United States) and each show's public feed."
+        + (d.more ? ' There may be more: Apple returns 50 at most.' : ''));
     }
 
     function contact(r) {

@@ -190,6 +190,13 @@ class TestApp:
         assert [a["key"] for a in got["people"]["accounts"]] == ["instagram.com/mirapots"]
         assert "similar" not in got
 
+    def test_podcasts_only_when_asked(self, client):
+        with client.stream("GET", "/search/stream?u=mirapots") as r:
+            assert not [e for e, _ in _events(r) if e.startswith("podcasts")]
+        with client.stream("GET", "/search/stream?u=mirapots&podcast_search=1") as r:
+            got = dict(_events(r))
+        assert "mirapots" in got["podcasts"]["tried"] and "done" in got
+
     def test_similar_names_need_something_in_common(self, client):
         with client.stream("GET", "/search/stream?u=mirapots&similar_names=1&name=Mira+Okafor&other=pots") as r:
             got = dict(_events(r))
