@@ -70,8 +70,28 @@ def wikimedia_agent() -> Optional[str]:
 
 
 def ollama_config() -> Optional[tuple[str, str]]:
-    """``(address, model)`` of the local model, or None when it's off."""
+    """``(address, model)`` of the local Ollama model, or None when it's off."""
     url = get("FOOTPRINT_OLLAMA_URL")
     if not url:
         return None
     return url.rstrip("/"), get("FOOTPRINT_OLLAMA_MODEL") or DEFAULT_MODEL
+
+
+def llm_config() -> Optional[tuple[str, str, str, Optional[str]]]:
+    """``(provider, base_url, model, api_key)`` for a local model, or None.
+
+    Prefers ``FOOTPRINT_LLM_URL`` (OpenAI-compatible local servers such as Jan)
+    and falls back to ``FOOTPRINT_OLLAMA_URL`` for backwards compatibility.
+    """
+    openai_url = get("FOOTPRINT_LLM_URL")
+    if openai_url:
+        return (
+            "openai",
+            openai_url.rstrip("/"),
+            get("FOOTPRINT_LLM_MODEL") or DEFAULT_MODEL,
+            get("FOOTPRINT_LLM_API_KEY"),
+        )
+    ollama = ollama_config()
+    if ollama:
+        return ("ollama", ollama[0], ollama[1], None)
+    return None
