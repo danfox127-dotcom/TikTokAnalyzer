@@ -20,6 +20,8 @@
         <small>about 20 s more</small></label>
       <label class="opt"><input type="checkbox" name="podcasts" value="1"> Look for podcasts
         <small>asks Apple by name</small></label>
+      <label class="opt"><input type="checkbox" name="published" value="1"> Look for published work
+        <small>packages, research</small></label>
       <label class="opt"><input type="checkbox" name="nsfw" value="1"> Include adult sites</label>
     </div>
     <details class="drawer clues" id="clues">
@@ -92,6 +94,14 @@
       <details class="drawer" id="o-names" hidden><summary>Same name only <span class="n">0</span>
         <small>— probably other people: nothing in these shows leads to the accounts above</small></summary>
         <div class="body"><div class="tiles" id="o-others"></div></div></details>
+    </section>
+    <section class="panel" id="works" hidden>
+      <p class="title">Published work</p>
+      <p class="sub" id="w-status"></p>
+      <div id="w-record"></div>
+      <div class="tiles" id="w-tiles"></div>
+      <details class="drawer" id="w-people" hidden><summary>Who they publish with <span class="n">0</span></summary>
+        <div class="body"><ul class="reasons" id="w-with"></ul></div></details>
     </section>
     <section class="panel" id="timeline" hidden>
       <p class="title">Timeline</p>

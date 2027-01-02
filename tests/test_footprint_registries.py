@@ -1,0 +1,211 @@
+"""Footprint's look at public registries. Every person, package and paper here is invented."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from footprint import registries
+from footprint.profile import Profile
+from footprint.registries import Person
+
+NUMBER = "0000-0001-2345-6789"
+NPM = "registry.npmjs.org/-/v1/search"
+REPOS = "api.github.com/users/orla/repos"
+RECORD = f"pub.orcid.org/v3.0/{NUMBER}/record"
+
+
+def find(answers: dict, who: Person) -> tuple[dict, list[httpx.Request]]:
+    asked = []
+
+    def answer(request):
+        asked.append(request)
+        got = answers.get(request.url.host + request.url.path, 404)
+        return httpx.Response(got) if isinstance(got, int) else httpx.Response(200, json=got)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            return await registries.find(who, client)
+
+    return asyncio.run(go()), asked
+
+
+def package(name: str, repo: str = "", keepers=("orla",), **links) -> dict:
+    return {"package": {"name": name, "description": "A kiln timer", "date": "2026-05-01T00:00:00Z",
+                        "maintainers": [{"username": k, "email": f"{k}@mail.example"} for k in keepers],
+                        "links": {"repository": repo, **links}}}
+
+
+def orla(**more) -> Person:
+    return Person(**dict(names=["Orla Byrne"], handles={"orla"}, github=["orla"], websites={"orlabyrne.example"}) | more)
+
+
+# ------------------------------------------------------------------ packages --
+
+def test_npm_account_with_their_name_counts_once_a_package_leads_back():
+    answer = {"objects": [package("kiln", "git+https://github.com/Orla/kiln.git", ("orla", "finn", "release[bot]")),
+                          package("glaze", "https://github.com/else/glaze"), package("other", keepers=("finn",))]}
+    found, _ = find({NPM: answer}, orla())
+    assert [(w["title"], w["label"]) for w in found["work"]] == [("kiln", "Probably theirs"), ("glaze", "Probably theirs")]
+    assert "on their GitHub (Orla/kiln)" in found["work"][0]["why"][1]
+    assert found["people"] == [dict(name="finn", where="npm", count=1, what="package")]
+    assert "mail.example" not in str(found), "addresses in a registry aren't shown"
+
+
+def test_npm_account_with_only_the_same_name_is_not_theirs():
+    found, _ = find({NPM: {"objects": [package("kiln", "https://github.com/someone/kiln")]}}, orla())
+    assert found["work"] == [] and found["people"] == [] and "nothing ties it" in found["notes"][0]
+
+
+def test_their_own_npm_account_needs_no_more():
+    found, _ = find({NPM: {"objects": [package("kiln")]}}, orla(github=[], npm=["orla"]))
+    assert found["work"][0]["label"] == "Theirs" and found["work"][0]["why"] == ["Published by their npm account, orla"]
+
+
+def repo(name: str, language: str = "Python", fork: bool = False) -> dict:
+    return {"name": name, "language": language, "fork": fork, "stargazers_count": 1}
+
+
+def pypi(name: str, url: str, keepers=("orla", "marta")) -> dict:
+    return {"info": {"name": name, "summary": "Fires pots", "project_urls": {"Source": url},
+                     "author_email": "orla@mail.example"}, "urls": [{"upload_time_iso_8601": "2026-04-02T00:00:00Z"}],
+            "ownership": {"roles": [{"role": "Owner", "user": k} for k in keepers]}}
+
+
+def test_pypi_goes_from_their_projects_to_packages_that_link_back():
+    answers = {REPOS: [repo("kiln"), repo("glaze"), repo("copy", fork=True), repo("site", "HTML")],
+               "pypi.org/pypi/kiln/json": pypi("kiln", "https://github.com/orla/kiln"),
+               "pypi.org/pypi/glaze/json": pypi("glaze", "https://github.com/stranger/glaze")}
+    found, asked = find(answers, orla())
+    (w,) = found["work"]
+    assert (w["title"], w["at"], w["role"]) == ("kiln", "2026-04-02", "likely")
+    assert w["why"][1] == "PyPI lists orla among the people who keep it" and w["people"] == ["marta"]
+    assert not [r for r in asked if "copy" in str(r.url) or "site" in str(r.url)]
+    assert "mail.example" not in str(found)
+
+
+def test_the_github_token_goes_to_github_only(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "invented")
+    _, asked = find({REPOS: [repo("kiln")], RECORD: record()}, orla(orcid={NUMBER: "x"}, huggingface={"orla": "x"}))
+    assert {r.url.host for r in asked if "authorization" in r.headers} == {"api.github.com"}
+    assert len({r.url.host for r in asked}) >= 5
+
+
+def test_hugging_face_lists_only_that_account():
+    answers = {"huggingface.co/api/models": [{"id": "orla/pots", "lastModified": "2026-03-01T00:00:00.000Z"},
+                                             {"id": "else/pots"}, {"id": "orla/secret", "private": True}]}
+    found, _ = find(answers, orla(github=[], huggingface={"orla": "Their Hugging Face account"}))
+    assert [(w["title"], w["about"], w["at"]) for w in found["work"]] == [("orla/pots", "A model", "2026-03-01")]
+
+
+# ------------------------------------------------------------------ research --
+
+def record(given="Orla", family="Byrne", links=(), dois=("10.5555/one", "10.5555/two")) -> dict:
+    def value(v):
+        return {"value": v}
+    return {"person": {"name": {"given-names": value(given), "family-name": value(family), "credit-name": None},
+                       "emails": {"email": [{"email": "orla@mail.example"}]},
+                       "researcher-urls": {"researcher-url": [{"url": value(u)} for u in links]}},
+            "activities-summary": {
+                "employments": {"affiliation-group": [{"summaries": [{"employment-summary": {
+                    "role-title": "Kiln lead", "organization": {"name": "Invented University"},
+                    "start-date": {"year": value("2019")}, "end-date": None}}]}]},
+                "educations": {"affiliation-group": []},
+                "works": {"group": [{"external-ids": {"external-id": [{"external-id-type": "doi", "external-id-value": d}]},
+                                     "work-summary": [{"title": {"title": value(f"On glaze {d[-3:]}")},
+                                                       "publication-date": {"year": value(str(2020 + i))}}]}
+                                    for i, d in enumerate(dois)]}}}
+
+
+def author(name: str, orcid: str | None = None) -> dict:
+    return {"raw_author_name": name, "author": {"display_name": "Somebody OpenAlex mixed up", "orcid": orcid}}
+
+
+def test_an_orcid_record_and_who_wrote_the_papers_with_them():
+    openalex = {"results": [
+        {"authorships": [author("O. Byrne", f"https://orcid.org/{NUMBER}"), author("Finn Marsh"), author("Ida Quist")]},
+        {"authorships": [author("Orla Byrne"), author("Finn Marsh")]},
+        {"authorships": [author(f"Member {i}") for i in range(200)]}]}
+    found, asked = find({RECORD: record(links=["https://orlabyrne.example/about"]), "api.openalex.org/works": openalex},
+                        orla(github=[], orcid={NUMBER: "Their GitHub links to it"}))
+    r = found["record"]
+    assert r["name"] == "Orla Byrne" and r["why"] == ["Their GitHub links to it", "The record links back to them"]
+    assert r["jobs"] == [dict(what="Kiln lead", where="Invented University", start="2019", end="")]
+    assert [(p["year"], p["url"]) for p in r["papers"]] == [("2021", "https://doi.org/10.5555/two"), ("2020", "https://doi.org/10.5555/one")]
+    assert [(p["name"], p["count"], p["what"]) for p in found["people"]] == [("Finn Marsh", 2, "papers"), ("Ida Quist", 1, "paper")]
+    assert found["asked"] == ["ORCID", "OpenAlex"] and "mail.example" not in str(found)
+    sent = dict(asked[-1].url.params)
+    assert sent["filter"] == "doi:10.5555/two|10.5555/one" and "Byrne" not in str(asked[-1].url)
+
+
+def test_a_record_with_somebody_elses_name_is_left_out():
+    found, _ = find({RECORD: record("Hugo", "Brandt")}, orla(github=[], orcid={NUMBER: "x"}))
+    assert found["record"] is None and "somebody else's" in found["notes"][0]
+
+
+def test_two_records_mean_neither():
+    found, asked = find({}, orla(github=[], orcid={NUMBER: "x", "0000-0001-0000-0001": "y"}))
+    assert found["record"] is None and not asked and "more than one" in found["notes"][0]
+
+
+def test_a_paper_number_cant_change_the_question():
+    found, asked = find({RECORD: record(dois=("10.5555/a|10.9999/b", "10.5555/c,author.id:1"))},
+                        orla(github=[], orcid={NUMBER: "x"}))
+    assert found["record"]["papers_total"] == 2 and not [r for r in asked if r.url.host == "api.openalex.org"]
+
+
+# ------------------------------------------------------------ who to ask about --
+
+def account(site, username, links=(), **more) -> Profile:
+    return Profile(site=site, name=site, username=username, url=f"https://{site}/{username}", links=list(links), **more)
+
+
+def page(numbers, whose="named", linked_from=()):
+    return SimpleNamespace(links=[f"https://orcid.org/{n}" for n in numbers], rel_me=[], same_as=[], whose=whose,
+                           label="orlabyrne.example", linked_from=list(linked_from))
+
+
+def test_who_to_ask_about():
+    gh = account("github.com", "orla", ["https://orlabyrne.example", "https://employer.example",
+                                        "https://huggingface.co/orla-b"], display_name="Orla Byrne")
+    who = registries.person("orla", [gh, account("npmjs.com", "~orla")], "", {"github.com", "huggingface.co"},
+                            [page([NUMBER], linked_from=[gh])])
+    assert who.github == ["orla"] and who.npm == ["orla"]
+    assert who.websites == {"orlabyrne.example"}, "an employer's site isn't theirs"
+    assert who.huggingface == {"orla-b": "Their github.com links to it"}
+    assert who.orcid == {NUMBER: "orlabyrne.example, which is theirs, links to it"}
+
+
+@pytest.mark.parametrize("other", [page([NUMBER, "0000-0001-0000-0001"]), page([NUMBER], "links_back"), page([NUMBER], "unknown")])
+def test_an_orcid_link_on_a_page_about_several_people_says_nothing(other):
+    gh = account("github.com", "orla")
+    other.linked_from = [gh]
+    assert registries.person("orla", [gh], "", set(), [other]).orcid == {}
+
+
+def test_a_page_a_stranger_links_to_says_nothing():
+    stranger = account("bsky.app", "orla")
+    assert not registries.person("orla", [account("github.com", "orla")], "", set(), [page([NUMBER], linked_from=[stranger])]).orcid
+
+
+# ------------------------------------------------------------------- faults --
+
+def test_nothing_to_ask_about():
+    found, asked = find({}, Person(names=["Orla Byrne"]))
+    assert not asked and "nothing to ask about" in found["notes"][0]
+
+
+def test_one_registry_down_leaves_the_others():
+    found, _ = find({NPM: 503, REPOS: [repo("kiln")], "pypi.org/pypi/kiln/json": pypi("kiln", "https://github.com/orla/kiln")}, orla())
+    assert found["notes"] == ["npm didn't answer"] and found["asked"] == ["PyPI"] and len(found["work"]) == 1
+
+
+@pytest.mark.parametrize("junk", [[], {}, 7, "text", None, {"objects": [3, {"package": []}]}, [{"name": 5, "language": "Python"}],
+                                  {"person": [], "activities-summary": 4}, [{"id": None}]])
+def test_strange_answers_never_raise(junk):
+    hosts = (NPM, REPOS, RECORD, "huggingface.co/api/models", "huggingface.co/api/datasets", "api.openalex.org/works")
+    found, _ = find({h: junk for h in hosts}, orla(orcid={NUMBER: "x"}, huggingface={"orla": "x"}))
+    assert found["work"] == []

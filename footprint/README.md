@@ -98,6 +98,12 @@ Also on that page:
   to one of their accounts or websites. **Mentions them** is somebody else's show that
   links to them, with the episodes. **Same name only** has nothing to back it up. Apple is
   sent the names, and only when you tick the box. Only each feed's first 2 MB is read
+- **Look for published work**: asks public registries about the accounts that look like theirs.
+  **npm** and **PyPI** packages count when they lead back to their GitHub or website, so most are "probably": anybody can
+  publish a package that links to somebody else's project. **Hugging Face** is asked when their account there was found.
+  An **ORCID** research record is read only when their own profile or page links to it, never looked up by name, and shows
+  the jobs, studies and papers they chose to publish. **OpenAlex** says who wrote those papers with them. Email addresses
+  in the registries aren't shown, and nothing is kept
 - **Find this photo**: links to Google, Yandex and TinEye. The photo's address goes to
   them only when you click
 - **Save as PDF** (folded lists are left out), **Spreadsheet** (everything) and **Data**
@@ -392,6 +398,8 @@ and [WhatsMyName](https://github.com/WebBreacher/WhatsMyName) (CC BY-SA 4.0).
 Breach data from [Have I Been Pwned](https://haveibeenpwned.com/) (CC BY 4.0),
 credited wherever a report shows it.
 Podcasts from Apple's public [search service](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/).
+Published work from [npm](https://www.npmjs.com/), [PyPI](https://pypi.org/), [Hugging Face](https://huggingface.co/),
+[ORCID](https://orcid.org/) and [OpenAlex](https://openalex.org/) (the last two CC0).
 Technology signatures from [webappanalyzer](https://github.com/enthec/webappanalyzer)
 (GPL-3.0). They are downloaded to your computer at run time, not copied into this
 repository. Bot-wall fingerprints are Sherlock's.
@@ -458,6 +466,7 @@ only Wikimedia is sent it. None of these is ever needed.
 | `gpg.py` | The names and addresses in a public PGP key |
 | `check.py` | The engine: `judge()` turns a response into a verdict; `search()` streams results |
 | `casefile.py` | A brand report as numbered facts for an AI, and the check on its answer |
+| `registries.py` | Finds packages, models and research they published, by following links, never a name alone |
 | `podcasts.py` | Finds podcasts by or about a person or brand, and reads their feeds for proof |
 | `people.py` | Sorts found accounts by person, with the summary and timeline |
 | `aliases.py`, `similar.py`, `nicknames.py` | Which other usernames to try, and whose the accounts found are |
