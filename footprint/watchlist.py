@@ -45,10 +45,13 @@ def snapshot(report: dict) -> Optional[dict]:
     for row in report["rows"]:
         if row["status"] not in OURS + ("possibly", "taken", "dead_link"):
             continue
-        entry = {"status": "ours" if row["status"] in OURS else "gone" if row["status"] == "dead_link" else "others",
+        if row.get("named_only") and accounts.get(account_key(row["site"], row["username"])):
+            continue  # the platform didn't say today, which is no news
+        # "named": only somebody else calls it the brand's. It could have changed hands.
+        entry = {"status": "named" if row.get("named_only") else "ours" if row["status"] in OURS else "gone" if row["status"] == "dead_link" else "others",
                  "name": row["name"], "username": row["username"], "url": row["url"]}
         p = row.get("profile")
-        if entry["status"] == "ours" and p:
+        if entry["status"] == "ours" and p:  # anyone else's name, bio and photo aren't kept
             entry |= {"display_name": p.get("display_name"), "bio": p.get("bio"),
                       "photo": p.get("photo_hashes") or {}, "photo_hash": p.get("photo_hash")}
         accounts[account_key(row["site"], row["username"])] = entry
@@ -99,10 +102,13 @@ def diff(before: dict, now: dict) -> list[dict]:
         elif is_ == "others" and was in ("missing", "gone"):
             add("warn", "new_account", f"New account with your handle: {who}",
                 f"It didn't exist last time, and nothing shows it's yours. {url}")
-        elif is_ == "others" and was == "ours":
+        elif is_ == "named" and was in ("missing", "gone"):
+            add("warn", "new_account", f"New account with your handle: {who}",
+                f"It didn't exist last time. It is listed as yours, but nothing on it shows that. {url}")
+        elif is_ in ("others", "named") and was == "ours":
             add("warn", "not_ours", f"Nothing ties {who} to your website any more",
                 f"Last time your website linked to it, or it linked back. {url}")
-        elif is_ == "missing" and was == "ours":
+        elif is_ == "missing" and was in ("ours", "named"):
             add("warn", "account_gone", f"Your account is gone: {who}", url)
         elif is_ == "missing" and was == "others":
             add("good", "lookalike_gone", f"An account with your handle is gone: {who}", url)

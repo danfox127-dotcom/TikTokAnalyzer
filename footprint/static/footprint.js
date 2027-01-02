@@ -947,7 +947,7 @@
       r.rows.forEach(function (row) {
         if (['confirmed', 'probably', 'possibly'].indexOf(row.status) < 0) return;
         var input = el('input', { type: 'checkbox', value: row.url });
-        input.checked = row.status !== 'possibly';
+        input.checked = row.status !== 'possibly' && !row.named_only;
         input.addEventListener('change', update);
         box.appendChild(el('label', {}, [input, row.name + ' — ' + row.url + ' (' + row.label.toLowerCase() + ')']));
       });
@@ -960,7 +960,8 @@
       if (report.brand.name) block.name = report.brand.name;
       block.url = report.brand.website;
       block.sameAs = chosen;
-      $('#b-jsonld').textContent = '<script type="application/ld+json">\n' + JSON.stringify(block, null, 2) + '\n</' + 'script>';
+      $('#b-jsonld').textContent = '<script type="application/ld+json">\n' + JSON.stringify(block, null, 2)
+        .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026') + '\n</' + 'script>';
       var q = new URLSearchParams({ download: '1' });
       chosen.forEach(function (u) { q.append('same_as', u); });
       if (!chosen.length) q.append('same_as', '');

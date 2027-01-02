@@ -53,6 +53,19 @@ class TestDiff:
         assert "Joanna" not in json.dumps(watchlist.snapshot(_report(two)))
         assert changes(_report(one), _report(two)) == {}
 
+    def test_an_account_only_others_call_ours(self):
+        """It could have changed hands, so losing the tie is news, and so is one appearing."""
+        named = _row("tiktok.com", "probably", display_name="Joanna") | {"named_only": True}
+        ours = _row("tiktok.com", "confirmed")
+        assert "not_ours" in changes(_report(ours), _report(named))
+        assert "new_account" in changes(_report(missing=["tiktok.com/harbor"]), _report(named))
+        assert "account_gone" in changes(_report(named), _report(missing=["tiktok.com/harbor"]))
+        unclear = _report(named, unknown=["tiktok.com/harbor"])  # named, and the platform didn't answer
+        assert not changes(_report(ours), unclear) and not changes(unclear, _report(ours))
+        merged = watchlist.carry_over(watchlist.snapshot(_report(_row("tiktok.com", "confirmed", bio="Coffee"))),
+                                      watchlist.snapshot(_report(named)))
+        assert "Joanna" not in json.dumps(merged) and "Coffee" not in json.dumps(merged)
+
     def test_domain_and_links_getting_worse(self):
         got = changes(_report(OURS), _report(_row("instagram.com", "dead_link"), mail="open",
                                              subs=("shop.harbor.coffee", "test.harbor.coffee")))

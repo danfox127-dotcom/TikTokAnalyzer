@@ -1,12 +1,16 @@
 """Optional settings, read from ``~/.footprint/.env`` (or ``$FOOTPRINT_HOME/.env``).
 
-Everything works with no file at all. Two things can be switched on:
+Everything works with no file at all. Three things can be switched on:
 
 ``GITHUB_TOKEN``
     A free GitHub token. GitHub then allows 5,000 requests an hour, not 60.
 ``FOOTPRINT_OLLAMA_URL`` (and ``FOOTPRINT_OLLAMA_MODEL``)
     A model running on this computer, for comparing bios by meaning. Any other
     address is refused (:mod:`footprint.semantic`).
+``FOOTPRINT_CONTACT``
+    A web address or email that Wikimedia can reach you at. It asks every automated
+    tool for one, so Wikidata is only asked when this is set, and only Wikimedia
+    gets it (:mod:`footprint.wikidata`).
 
 A real environment variable wins over the file. Values are never logged.
 """
@@ -57,6 +61,12 @@ def github_headers() -> dict[str, str]:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
+
+
+def wikimedia_agent() -> Optional[str]:
+    """How to introduce ourselves to Wikimedia, or None when there is no contact to give."""
+    contact = re.sub(r"[^\x21-\x7e]|[()]", "", get("FOOTPRINT_CONTACT") or "")
+    return f"{manifest.HONEST_AGENT} ({contact})" if contact else None
 
 
 def ollama_config() -> Optional[tuple[str, str]]:

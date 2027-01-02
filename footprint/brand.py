@@ -39,7 +39,7 @@ from urllib.parse import unquote, urljoin, urlparse
 import httpx
 
 from . import breaches as breach_check
-from . import check, domain_intel, mailcheck, match, phone, store, techstack, tiers, watchlist
+from . import check, domain_intel, mailcheck, match, phone, store, techstack, tiers, watchlist, wikidata
 from .manifest import PLACEHOLDER, USER_AGENT, Site, site_key
 from .profile import Profile, account_key
 from .profile import fetch as fetch_profile
@@ -299,13 +299,16 @@ def _days_since(iso_time: Optional[str], now: datetime) -> Optional[int]:
 def build(brand_name: str, handles: list[str], website: Website, results: list[dict],
           profiles: dict[tuple[str, str], Profile], *, now: Optional[datetime] = None,
           mail: Optional[dict] = None, breaches: Optional[dict] = None,
-          domain: Optional[dict] = None, archives: Optional[dict[str, dict]] = None) -> dict:
+          domain: Optional[dict] = None, archives: Optional[dict[str, dict]] = None,
+          listed_on: Optional[dict] = None, sites: Optional[dict[str, Site]] = None) -> dict:
     """Assemble the report from what the search found. Pure: no network.
 
     ``mail`` is :func:`footprint.mailcheck.check` for the website's domain;
     ``breaches`` is :func:`footprint.breaches.for_domain` for it; ``domain`` is
     what each registry in :mod:`footprint.domain_intel` said; ``archives`` is
-    :func:`footprint.domain_intel.archived` for dead links, by address.
+    :func:`footprint.domain_intel.archived` for dead links, by address; ``listed_on``
+    is the brand's Wikidata entry (:func:`footprint.wikidata.find`); ``sites`` is for
+    reading the links on the brand's own profiles.
     """
     now = now or datetime.now(timezone.utc)
     primary = handles[0] if handles else ""
@@ -320,6 +323,27 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
         if linked or _links_back(p, website.domain):
             confirmed.append(p)
 
+    # Accounts somebody else names as the brand's: its own confirmed profiles, and Wikidata.
+    named: dict[tuple[str, str], list[dict]] = {}
+
+    def vouch(site: str, username: str, how: str, sure: bool) -> None:
+        says = named.setdefault((site, username.casefold()), [])
+        if how not in [s["how"] for s in says]:
+            says.append(dict(how=how, sure=sure))
+
+    def rated(says: list[dict]) -> str:
+        return "probably" if any(s["sure"] for s in says) else "possibly"
+
+    for p in confirmed:
+        for link in p.links:
+            if sites and (to := profile_from_link(link, sites)) and to[0] != p.site:
+                # Anyone can link to the brand's website. Only a profile the website links to
+                # as well can speak for it.
+                vouch(*to, f"Linked from your {p.name} profile", bool(website.links_to(p.site, p.username)))
+    for a in (listed_on or {}).get("accounts") or []:
+        vouch(a["site"], a["username"], "Listed as an official account on Wikidata", True)
+    conflicts: list[dict] = []
+
     # 2. Rate everything that was found.
     by_site: dict[str, list[dict]] = {}
     for r in results:
@@ -331,6 +355,7 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
             p = profiles.get((site, r["username"]))
             linked = website.links_to(site, r["username"])
             evidence: list[str] = []
+            named_only = False   # nothing on the account itself ties it to the brand
             if linked:
                 status = "confirmed"
                 evidence.append(HOW_WORDS[linked["how"]])
@@ -347,14 +372,21 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
                         best = pair
                 status = {"confirmed": "confirmed", "very_likely": "probably", "possibly": "possibly"}.get(best.band, "taken")
                 evidence.extend(best.reasons)
+                if says := named.get((site, r["username"].casefold())):
+                    named_only = status not in ("confirmed", "probably")
+                    if named_only:
+                        status = rated(says)
+                    linked_already = any("links to their" in e for e in best.reasons)
+                    evidence.extend(s["how"] for s in says
+                                    if not (linked_already and s["how"].startswith("Linked from")))
                 if p is not None and p.hidden:
                     evidence.append(p.note or "Details hidden by the platform")
-            if p is not None and status in ("confirmed", "probably"):
+            if p is not None and status in ("confirmed", "probably") and not named_only:
                 ours.append(p)
             rows.append(dict(site=site, name=r["name"], username=r["username"], url=r["url"],
                              status=status, label=ROW_WORDS[status], confidence=r.get("confidence", ""),
                              evidence=evidence, reason=r.get("reason", ""), big=r.get("big", False),
-                             profile=p.to_dict() if p else None))
+                             named_only=named_only, profile=p.to_dict() if p else None))
         # Profiles the website lists here that the check didn't find.
         found_names = {r["username"].casefold() for r in found}
         listed = False
@@ -377,6 +409,24 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
                              evidence=evidence, reason=r.get("reason", ""), big=r.get("big", False),
                              profile=None,
                              archive=(archives or {}).get(w["url"]) if status == "dead_link" else None))
+        # ...and ones its other profiles or Wikidata name, which the check didn't find.
+        for r in site_results:
+            says = named.get((site, r["username"].casefold()))
+            if not says or r["status"] == "found" or website.links_to(site, r["username"]):
+                continue
+            listed = True
+            evidence = [s["how"] for s in says]
+            if r["status"] == "not_found":
+                status = "unknown"
+                evidence.append("The platform said there's no such account, so one of them is wrong")
+                conflicts.append(dict(name=r["name"], username=r["username"], url=r["url"],
+                                      how=evidence[0]))
+            else:
+                status = rated(says)
+                evidence.append(f"Couldn't check the platform itself: {r.get('reason', '')}")
+            rows.append(dict(site=site, name=r["name"], username=r["username"], url=r["url"],
+                             status=status, label=ROW_WORDS[status], confidence="", evidence=evidence, named_only=True,
+                             reason=r.get("reason", ""), big=r.get("big", False), profile=None))
         if found or listed:
             continue
         main = next((r for r in site_results if r["username"] == primary), site_results[0])
@@ -390,9 +440,9 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
     _flag_impersonators(rows, now)
     phones = [phone.facts(n) for n in website.phones[:5]]
     findings = consistency(website, rows, ours, now, mail=mail, phones=phones, breaches=breaches,
-                           domain=domain)
+                           domain=domain, listed_on=listed_on, conflicts=conflicts)
     posting = time_hint([t for p in ours for t in p.post_times], [p.name for p in ours if p.post_times])
-    same_as = [r["url"] for r in rows if r["status"] in ("confirmed", "probably")]
+    same_as = [r["url"] for r in rows if r["status"] in ("confirmed", "probably") and not r.get("named_only")]
     return dict(
         brand=dict(name=brand_name, website=website.url, domain=website.domain, handles=handles),
         website=website.to_dict(), rows=rows, findings=findings, posting=posting.to_dict(),
@@ -401,7 +451,7 @@ def build(brand_name: str, handles: list[str], website: Website, results: list[d
                              if r["status"] not in ("found", "not_found")]},
         same_as=same_as, jsonld=jsonld(brand_name, website.url, same_as),
         counts={s: sum(1 for r in rows if r["status"] == s) for s in ROW_WORDS},
-        mail=mail, phones=phones, breaches=breaches, domain=domain or {},
+        mail=mail, phones=phones, breaches=breaches, domain=domain or {}, wikidata=listed_on,
     )
 
 
@@ -416,7 +466,7 @@ def _flag_impersonators(rows: list[dict], now: datetime) -> None:
         return
     for r in rows:
         days = age(r)
-        if r["status"] in ("taken", "possibly") and days is not None and days < match.NEW_ACCOUNT.days:
+        if (r["status"] in ("taken", "possibly") or r.get("named_only")) and days is not None and days < match.NEW_ACCOUNT.days:
             r["impersonator_risk"] = "high"
             r["evidence"].append(f"Possible impersonator: made {days} days ago, while your confirmed accounts are "
                                  f"{sum(ages) / len(ages) / 365:.0f} years old on average")
@@ -424,7 +474,8 @@ def _flag_impersonators(rows: list[dict], now: datetime) -> None:
 
 def consistency(website: Website, rows: list[dict], ours: list[Profile], now: datetime, *,
                 mail: Optional[dict] = None, phones: Optional[list[dict]] = None,
-                breaches: Optional[dict] = None, domain: Optional[dict] = None) -> list[dict]:
+                breaches: Optional[dict] = None, domain: Optional[dict] = None,
+                listed_on: Optional[dict] = None, conflicts: Optional[list[dict]] = None) -> list[dict]:
     """What a reader should fix, in plain words. Each finding: level, title, detail."""
     out: list[dict] = []
 
@@ -529,7 +580,17 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
         if days is not None and days >= DORMANT_AFTER.days:
             add("warn", f"{p.name} looks dormant", f"Last public post {days} days ago")
 
-    missing = [r["name"] for r in rows if r["status"] == "probably"]
+    for c in conflicts or []:
+        add("warn", f"{c['name']}: two sources disagree about @{c['username']}",
+            f"{c['how']}, but {c['name']} said it doesn't exist. Open it to see: {c['url']}")
+    missing = [r["name"] for r in rows if r["status"] == "probably" and not r.get("named_only")]
+    # Nothing on these accounts themselves shows it. Nor can anyone say what a page
+    # that couldn't be read leaves out.
+    look = [r["name"] for r in rows if r.get("named_only") and r["status"] != "unknown"]
+    if website.error:
+        look, missing = missing + look, []
+    if look:
+        add("info", "These may be yours: worth a look", ", ".join(look))
     if missing:
         add("warn", "Probably yours, but not on your website",
             f"Link these from {website.domain} and add them to sameAs: {', '.join(missing)}")
@@ -548,6 +609,16 @@ def consistency(website: Website, rows: list[dict], ours: list[Profile], now: da
     free = [r["name"] for r in rows if r["status"] == "free" and r["big"]]
     if free:
         add("info", "Free to claim", ", ".join(free))
+    if listed_on and listed_on.get("checked"):
+        known, there = {s for s, *_ in wikidata.ACCOUNTS.values()}, {a["site"] for a in listed_on["accounts"]}
+        absent = [f"{r['name']} (@{r['username']})" for r in rows
+                  if r["status"] == "confirmed" and r["site"] in known - there]
+        if not listed_on["id"]:
+            add("info", "Footprint found no Wikidata entry for your website",
+                "Search engines and AI assistants use Wikidata to work out who an organisation is. It only takes "
+                "organisations that independent sources have written about.")
+        elif absent:
+            add("info", "Not on your Wikidata entry", f"{', '.join(absent)}. Your entry: {listed_on['url']}")
     return out
 
 
@@ -561,7 +632,9 @@ def jsonld(name: str, url: str, same_as: list[str]) -> str:
     block = {"@context": "https://schema.org", "@type": "Organization", "name": name or None,
              "url": url, "sameAs": same_as}
     block = {k: v for k, v in block.items() if v not in (None, "")}
-    return '<script type="application/ld+json">\n' + json.dumps(block, indent=2) + "\n</script>"
+    # Addresses can come from other people's pages, and nothing in one may end the script.
+    text = json.dumps(block, indent=2).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    return '<script type="application/ld+json">\n' + text + "\n</script>"
 
 
 # ---------------------------------------------------------------------- run --
@@ -602,10 +675,11 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
 
     registries = domain_intel.start(website.domain, client, tell, conn=conn)
     registries["technology"] = asyncio.create_task(built_with())
-    background = list(registries.values())
+    lookup = asyncio.create_task(wikidata.find(brand_name, website.domain, client))
+    background = [*registries.values(), lookup]
     try:
         async for event in _report(brand_name, handles, website, sites, client, conn, big_only,
-                                   queue, domain, registries, background):
+                                   queue, domain, registries, background, lookup):
             yield event
     finally:
         for task in background:
@@ -614,8 +688,8 @@ async def run(brand_name: str, handles: list[str], website_url: str, sites: dict
 
 async def _report(brand_name: str, handles: list[str], website: Website, sites: dict[str, Site],
                   client: httpx.AsyncClient, conn, big_only: bool, queue: asyncio.Queue, domain: dict[str, dict],
-                  registries: dict[str, asyncio.Task], background: list[asyncio.Task]
-                  ) -> AsyncIterator[tuple[str, dict]]:
+                  registries: dict[str, asyncio.Task], background: list[asyncio.Task],
+                  lookup: asyncio.Task) -> AsyncIterator[tuple[str, dict]]:
     """The rest of :func:`run`, once the registries have been asked. Tasks started
     here join ``background``, which the caller cancels at the end."""
     mail = (await mailcheck.check(website.domain, client)).to_dict()
@@ -667,12 +741,14 @@ async def _report(brand_name: str, handles: list[str], website: Website, sites: 
         if not website.links_to("bsky.app", account):
             website.profiles.append(dict(site="bsky.app", username=account, url=sky["url"], how="dns"))
 
-    # Profiles the website links to under another handle, or on smaller sites.
+    # Profiles the website or Wikidata names under another handle, or on smaller sites.
+    listed_on = await lookup
     asked = {(r["site"], r["username"].casefold()) for r in results}
     health = store.health(conn) if conn is not None else {}
-    for linked in website.profiles:
+    for linked in website.profiles + listed_on["accounts"]:
         if (linked["site"], linked["username"].casefold()) in asked or linked["site"] not in sites:
             continue
+        asked.add((linked["site"], linked["username"].casefold()))
         site = sites[linked["site"]]
         probe, why = check.choose_probe(site, health.get(site.key))
         if probe is None:
@@ -696,7 +772,8 @@ async def _report(brand_name: str, handles: list[str], website: Website, sites: 
         task.cancel()
 
     report = build(brand_name, handles, website, results, profiles, mail=mail,
-                   breaches=known_breaches, domain=dict(domain), archives=archives)
+                   breaches=known_breaches, domain=dict(domain), archives=archives,
+                   listed_on=listed_on, sites=sites)
     report["id"] = new_id()
     report["created_at"] = store.now_iso()
     report["scope"] = "big" if big_only else "all"

@@ -26,6 +26,7 @@ import secrets
 import sqlite3
 import string
 import time
+import weakref
 from dataclasses import replace, asdict, dataclass
 from typing import AsyncIterator, Optional
 from urllib.parse import urlparse
@@ -33,7 +34,7 @@ from urllib.parse import urlparse
 import httpx
 
 from . import store, tiers
-from .manifest import PLACEHOLDER, USER_AGENT, Probe, Site
+from .manifest import PLACEHOLDER, Probe, Site, agent_for
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,7 @@ async def _ask(probe: Probe, username: str, client: httpx.AsyncClient, timeout: 
     """Request the probe and read only as much of the page as the verdict needs."""
     name = probe.username_for(username)
     headers = {
-        "User-Agent": USER_AGENT,
+        "User-Agent": agent_for(probe.request_url(username)),
         "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     }
@@ -282,13 +283,18 @@ def _nobody() -> str:
 
 async def check_twice(site: Site, probe: Probe, username: str, client: httpx.AsyncClient,
                       timeout: float = store.DEFAULT_TIMEOUT) -> Result:
-    """:func:`check_one`, but a "found" resting on a single sign has to survive a
-    second question: does the site say the same about a name nobody has?
+    """:func:`check_one`, but the answer has to survive a second question.
+
+    A "found" resting on a single sign: does the site say the same about a name
+    nobody has? A big platform's "not found", which a brand report calls free to
+    claim: does it say the same about an account everybody knows?
 
     The daily health check asks that too, but sites change within a day, and some
     start answering everyone alike once they suspect a robot.
     """
     result = await check_one(site, probe, username, client, timeout)
+    if result.status == "not_found" and tiers.is_big(site.key):
+        return await _doubt_no(result, site, probe, username, client, timeout)
     if result.status != "found" or result.confidence != "likely":
         return result
     nobody = _nobody()
@@ -305,6 +311,31 @@ async def check_twice(site: Site, probe: Probe, username: str, client: httpx.Asy
     why = ("This site says a made-up name exists too, so its yes means nothing" if control.status == "found"
            else f"Asked about a made-up name too, this site gave no clear answer: {control.reason}")
     return replace(result, status="unclear", confidence="", reason=why)
+
+
+# When each recipe last showed it can still see a real account, for each client.
+_SEES: "weakref.WeakKeyDictionary[httpx.AsyncClient, dict[str, float]]" = weakref.WeakKeyDictionary()
+SEES_FOR = 600.0
+
+
+async def _doubt_no(result: Result, site: Site, probe: Probe, username: str, client: httpx.AsyncClient,
+                    timeout: float) -> Result:
+    known = [k for k in probe.known if probe.accepts(k) and k.casefold() != username.casefold()][:2]
+    sees = _SEES.setdefault(client, {})
+    if not known or time.monotonic() - sees.get(probe.id, float("-inf")) < SEES_FOR:
+        return result
+    for name in known:  # the first may have been deleted, so a second gets its say
+        control = await check_one(site, probe, name, client, timeout)
+        if control.outcome != "ok":
+            control = await check_one(site, probe, name, client, min(timeout * 2, 12.0))
+        if control.status == "found":
+            sees[probe.id] = time.monotonic()
+            return result
+        if control.status == "unclear":
+            return replace(result, status="unclear", confidence="",
+                           reason=f"It said no, but that couldn't be double-checked: {control.reason}")
+    return replace(result, status="unclear", confidence="",
+                   reason="This site says well-known accounts don't exist either, so its no means nothing right now")
 
 
 # ----------------------------------------------------------------- search --
