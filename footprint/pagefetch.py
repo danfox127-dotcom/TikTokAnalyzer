@@ -122,12 +122,12 @@ class Page:
     error: Optional[str] = None    # why it couldn't be read, in plain words
 
 
-async def _get(url: str, web: httpx.AsyncClient, kinds: tuple[str, ...]) -> Page:
+async def _get(url: str, web: httpx.AsyncClient, kinds: tuple[str, ...], agent: str) -> Page:
     for _ in range(MAX_REDIRECTS + 1):
         if not allowed(url):
             return Page(url, error="Not a public web address, so it wasn't opened")
         async with web.stream("GET", url, timeout=TIMEOUT, follow_redirects=False, headers={
-                "User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"}) as resp:
+                "User-Agent": agent, "Accept-Language": "en-US,en;q=0.9"}) as resp:
             web.cookies.clear()
             if resp.is_redirect:
                 url = urljoin(url, resp.headers["location"])
@@ -136,7 +136,8 @@ async def _get(url: str, web: httpx.AsyncClient, kinds: tuple[str, ...]) -> Page
                 return Page(url, error=f"The page refused to answer ({resp.status_code})")
             if resp.status_code >= 400:
                 return Page(url, error=f"The page answered {resp.status_code}")
-            if not any(k in resp.headers.get("content-type", "html").lower() for k in kinds):
+            kind = resp.headers.get("content-type", "html").lower()
+            if not any(k in kind for k in kinds):
                 return Page(url, error="Not a web page")
             text, size = [], 0
             async for chunk in resp.aiter_text():
@@ -145,15 +146,16 @@ async def _get(url: str, web: httpx.AsyncClient, kinds: tuple[str, ...]) -> Page
                 if size >= MAX_BYTES:
                     break
         page = "".join(text)
-        wall = bot_wall(page)
+        wall = None if "json" in kind else bot_wall(page)  # a post may quote one
         return Page(url, error=f"Blocked by a {wall} bot check") if wall else Page(url, page)
     return Page(url, error="Too many redirects")
 
 
-async def get(url: str, web: httpx.AsyncClient, kinds: tuple[str, ...] = ("html",)) -> Page:
+async def get(url: str, web: httpx.AsyncClient, kinds: tuple[str, ...] = ("html",), *,
+              agent: str = USER_AGENT) -> Page:
     """The page at ``url``, or why not. Never raises for a page's own faults."""
     try:
-        return await asyncio.wait_for(_get(url, web, kinds), TIMEOUT)
+        return await asyncio.wait_for(_get(url, web, kinds, agent), TIMEOUT)
     except (asyncio.TimeoutError, httpx.TimeoutException):
         return Page(url, error=f"No answer within {TIMEOUT:g} seconds")
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError, ValueError) as exc:
